@@ -53,7 +53,7 @@ def find_disc(path):
     if path is None:
         candidates = sorted(ROOT.glob("*.iso"))
         if len(candidates) != 1:
-            raise ValueError("Wskaż obraz płyty poleceniem --iso ŚCIEŻKA.")
+            raise ValueError("Specify the disc image with --iso PATH.")
         path = candidates[0]
     return path.resolve(strict=True)
 
@@ -69,7 +69,7 @@ def checkout():
         call("git", "fetch", "--depth=1", "--no-tags", UPSTREAM, REVISION, cwd=SOURCE)
         call("git", "checkout", "--detach", REVISION, cwd=SOURCE)
     elif head != REVISION:
-        raise ValueError(f"Potrzebna jest rewizja {REVISION} w {SOURCE}.")
+        raise ValueError(f"Expected revision {REVISION} in {SOURCE}.")
 
     patches = sorted((ROOT / "patches").glob("*.patch"))
     # A later patch can edit the context of an earlier one. Find the newest
@@ -91,16 +91,16 @@ def unpack(name, url, digest, destination, probe, members=None):
         return
     archive = WORK / f"{name}.zip"
     if not archive.exists() or sha256(archive) != digest:
-        print(f"Pobieranie {name}", flush=True)
+        print(f"Downloading {name}", flush=True)
         call("curl.exe", "--fail", "--location", "--silent", "--show-error",
              "--retry", "3", "--output", archive, url)
     if sha256(archive) != digest:
-        raise ValueError(f"Niezgodna suma SHA-256 archiwum {name}.")
+        raise ValueError(f"SHA-256 mismatch for the {name} archive.")
     destination.mkdir(parents=True, exist_ok=True)
     with ZipFile(archive) as package:
         package.extractall(destination, members)
     if not probe.is_file():
-        raise ValueError(f"W archiwum {name} brakuje {probe.name}.")
+        raise ValueError(f"The {name} archive is missing {probe.name}.")
 
 
 def build_tools():
@@ -167,10 +167,10 @@ def read_iso_program(disc):
             config = image.find("SYSTEM.CNF")
             boot = image.find(BOOT)
             if config is None or config[3] > 4096 or boot is None or boot[3] != BOOT_SIZE:
-                raise ValueError("Potrzebny jest europejski obraz płyty SLES-54903.")
+                raise ValueError("The European SLES-54903 disc image is required.")
             contents = module.read_at(image, config[2], 0, config[3]).decode("ascii", errors="replace")
             if not re.search(r"^BOOT2\s*=\s*cdrom0:\\SLES_549\.03;1\s*$", contents, re.I | re.M):
-                raise ValueError("Potrzebny jest europejski obraz płyty SLES-54903.")
+                raise ValueError("The European SLES-54903 disc image is required.")
             program = module.read_at(image, boot[2], 0, boot[3])
     except SystemExit as error:
         raise ValueError(str(error)) from error
@@ -180,7 +180,7 @@ def read_iso_program(disc):
 def read_boot_program(source):
     program = (source / "layer0" / BOOT).read_bytes() if source.is_dir() else read_iso_program(source)
     if hash_bytes(program).hexdigest() != BOOT_SHA256:
-        raise ValueError("Ta rewizja pliku SLES_549.03 ma inną sumę SHA-256.")
+        raise ValueError("The SLES_549.03 boot file does not match the expected SHA-256 checksum.")
     return program
 
 
@@ -194,7 +194,7 @@ def import_data(disc):
     call(sys.executable, "-X", "utf8", extractor, "verify", disc, staged)
     read_boot_program(staged)
     if not staged.resolve().is_relative_to(ROOT) or not DATA.resolve().is_relative_to(ROOT):
-        raise ValueError("Katalog przygotowywanych danych musi znajdować się w katalogu projektu.")
+        raise ValueError("The staged game data directory must be inside the project directory.")
     INSTALL.mkdir(exist_ok=True)
     staged.rename(DATA)
 
@@ -226,7 +226,7 @@ def install_game(disc):
     copy_installed(SDL_DIR.parent / "LICENSE.txt", INSTALL / "sdl-license.txt")
     copy_installed(ROOT / "docs" / "Help.html", INSTALL / "Help.html")
     copy_installed(EXE, GAME)
-    print(f"Gra Windows gotowa w {GAME}", flush=True)
+    print(f"Windows game ready at {GAME}", flush=True)
 
 
 def build_vector_programs(cmake, tool_build, jobs):
@@ -251,7 +251,7 @@ def build_messages():
     lines = []
     for source, translations in sorted(messages.items()):
         if set(translations) != set(LANGUAGES) - {"pl"} or not all(translations.values()):
-            raise ValueError(f"Niepełne tłumaczenie: {source}")
+            raise ValueError(f"Incomplete translation for {source!r}.")
         values = [json.dumps(translations[lang], ensure_ascii=False) if lang != "pl" else "nullptr"
                   for lang in LANGUAGES]
         lines.append(f"{{{json.dumps(source, ensure_ascii=False)}, {{{', '.join(values)}}}}},\n")
@@ -311,7 +311,7 @@ def build(disc, jobs):
 def launch(disc, smoke_frames):
     executable = GAME if disc is None else EXE
     if not executable.is_file():
-        raise ValueError("Najpierw uruchom Zbuduj.cmd.")
+        raise ValueError("Run Build.cmd first.")
     if disc is not None:
         read_boot_program(disc)
     if disc is None and not smoke_frames:
@@ -342,8 +342,8 @@ def launch(disc, smoke_frames):
     if smoke_frames and result.returncode == 0:
         trace = log.read_text(encoding="utf-8", errors="replace")
         if not re.search(rf"^\[ee\] stopped after {smoke_frames} frames, .*: frame limit reached$", trace, re.M):
-            raise ValueError(f"Test zakończył się przed klatką {smoke_frames}. Dziennik w {log}.")
-    print(f"Kod zakończenia {result.returncode}. Dziennik w {log}", flush=True)
+            raise ValueError(f"The smoke test exited before frame {smoke_frames}. See {log}.")
+    print(f"Exit code {result.returncode}. Log at {log}", flush=True)
     return result.returncode
 
 
@@ -355,10 +355,10 @@ def main():
     parser.add_argument("--frames", type=int, default=900)
     options = parser.parse_args()
     if options.jobs <= 0 or options.frames <= 0:
-        parser.error("--jobs i --frames muszą być dodatnie.")
+        parser.error("--jobs and --frames must be positive.")
     try:
         if os.name != "nt":
-            raise ValueError("Ten projekt jest przygotowany dla 64-bitowego Windows.")
+            raise ValueError("This project requires 64-bit Windows.")
         if options.action == "build":
             disc = DATA if options.iso is None and (DATA / "disc_manifest.tsv").is_file() else find_disc(options.iso)
             build(disc, options.jobs)
@@ -366,7 +366,7 @@ def main():
         disc = find_disc(options.iso) if options.iso is not None else None
         return launch(disc, options.frames if options.action == "smoke" else 0)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"Błąd. {error}", file=sys.stderr)
+        print(f"Error: {error}", file=sys.stderr)
         return 1
 
 

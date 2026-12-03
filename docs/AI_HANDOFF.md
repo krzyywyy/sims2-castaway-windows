@@ -1,104 +1,104 @@
-# Przekazanie projektu dostępności Castaway na Windows
+# Castaway Windows accessibility handoff
 
-Projekt przygotowuje aplikację Windows x64 na podstawie lokalnego wydania PAL gry The Sims 2 Castaway. Logika gry pochodzi z programu PAL tłumaczonego statycznie przez `ps2-native-recomp`. Kod w tym repozytorium obsługuje integrację z Windows, odczyt stanu gry, klawiaturę, dostępność, budowanie i przygotowanie lokalnej instalacji. Po zbudowaniu standardowy start działa z katalogu `Gra Windows` i korzysta z przygotowanego `Data`. Implementacja poszczególnych mechanik rozgrywki pozostaje w kodzie gry ładowanym z lokalnych danych.
+The project builds a Windows x64 application from a local PAL copy of The Sims 2 Castaway. `ps2-native-recomp` statically recompiles the PAL executable, which supplies the game logic. This repository handles Windows integration, game state inspection, keyboard controls, accessibility, building, and local installation. A standard launch uses the prepared `Data` directory under `Gra Windows`. The locally imported game code implements the gameplay mechanics.
 
-## Zawartość źródeł i pliki lokalne
+## Source and local files
 
-| Ścieżka | Zastosowanie |
+| Path | Purpose |
 | --- | --- |
-| `castaway.py`, `Zbuduj.cmd`, `Uruchom gre.cmd` | Przygotowanie zależności, kompilacja, instalacja, uruchomienie i test startu. |
-| `native/` | Kod C++ dostępności, interfejsu Windows i integracji z konkretną rewizją PAL. |
-| `patches/` | Kolejne zmiany nakładane na określoną rewizję `ps2-native-recomp`. |
-| `localization/messages.json` | Tłumaczenia komunikatów projektu. Klucze są polskimi tekstami źródłowymi. |
-| `docs/Help.html` | Angielski poradnik dla gracza. Instalator kopiuje go obok programu. |
-| `accessibility/` | Historyczne narzędzie .NET do badania zrzutów obrazu PPM. Główna ścieżka dostępności jest w `native/`. |
-| `diagnostics/` | Zachowane źródła lokalnych narzędzi badawczych i scenariusze. Pliki w `diagnostics/work/` odzwierciedlają swoje ścieżki względem `.work/`. [Instrukcja diagnostyki](../diagnostics/README.md) |
-| `Gra Windows/Data/` | Dane importowane na komputerze osoby budującej projekt. Podkatalog `layer0` zawiera między innymi `SLES_549.03`, `DEFAULT.NGH` i archiwa `DATA`. |
-| `Gra Windows/Saves/` | Lokalne zapisy gracza, konfiguracja klawiszy, szybkie stany i logi. Do testów używaj kopii lub osobnych zapisów. |
-| `.work/` | Lokalny checkout upstreamu, narzędzia, pliki pośrednie, dane diagnostyczne, testy i artefakty generowane na podstawie gry. |
+| `castaway.py`, `Build.cmd`, `Launch.cmd` | Set up dependencies, build, install, launch, and smoke-test the application. |
+| `native/` | C++ code for accessibility, the Windows interface, and integration with the supported PAL revision. |
+| `patches/` | Ordered patches for a pinned revision of `ps2-native-recomp`. |
+| `localization/messages.json` | Project message translations keyed by the Polish source strings. |
+| `docs/Help.html` | English player guide. The installer copies it next to the executable. |
+| `accessibility/` | Legacy .NET tool for inspecting PPM screenshots. The main accessibility code is in `native/`. |
+| `diagnostics/` | Source and scenarios for the local diagnostic tools. Paths in `diagnostics/work/` mirror paths under `.work/`. [Diagnostics guide](../diagnostics/README.md) |
+| `Gra Windows/Data/` | Data imported on the build machine. The `layer0` subdirectory includes `SLES_549.03`, `DEFAULT.NGH`, and the `DATA` archives. |
+| `Gra Windows/Saves/` | Local player saves, keyboard settings, quick states, and logs. Test with copies or separate saves. |
+| `.work/` | Local upstream checkout, tools, intermediate files, diagnostic data, tests, and generated game artifacts. |
 
-Paczka źródłowa jest przeznaczona do pracy nad kodem. Obraz płyty, oryginalne archiwa, plik startowy PAL, kod wygenerowany z tego pliku, nagrania programów VU, klient Windows i zapisy gracza mają lokalne ścieżki robocze. Zachowuj odniesienia do upstreamu i pliki wymagane przez jego warunki dystrybucji. Przed przekazaniem repozytorium sprawdź listę wszystkich śledzonych plików, także pliki ukryte i zawartość katalogów diagnostycznych.
+The source archive is for working on the project code. The disc image, original archives, PAL boot executable, code generated from that executable, VU program recordings, Windows client, and player saves use local working paths. Preserve upstream references and required distribution notices. Before sharing the repository, review all tracked files, including hidden files and the diagnostics directories.
 
-## Budowanie z nowej kopii
+## Build from a fresh checkout
 
-Na Windows x64 przygotuj Pythona 3.11 lub nowszego, Git i `curl.exe` w `PATH`. Pierwszy build wymaga sieci. CMake i Ninja mogą pochodzić z `PATH`, z komponentów Visual Studio albo z wersji pobieranych przez skrypt. `castaway.py` określa wersje narzędzi i sumy SHA-256 ich archiwów. Standardowy build pobiera llvm-mingw, SDL2, wgpu-native, DirectX Shader Compiler i Prism. .NET 10 SDK jest potrzebny przy odrębnym budowaniu `accessibility/Castaway.Ocr.csproj`.
+On Windows x64, make Python 3.11 or later, Git, and `curl.exe` available on `PATH`. The first build needs internet access. The build can use CMake and Ninja from `PATH`, the Visual Studio installation, or the versions downloaded by the script. `castaway.py` pins the tool versions and archive SHA-256 checksums. A standard build downloads llvm-mingw, SDL2, wgpu-native, DirectX Shader Compiler, and Prism. Building `accessibility/Castaway.Ocr.csproj` separately requires the .NET 10 SDK.
 
-Do pierwszego budowania użyj własnego obrazu europejskiego wydania **SLES-54903, wersja 1.01**. `read_iso_program()` szuka `BOOT2` wskazującego `SLES_549.03`, sprawdza jego rozmiar i sumę SHA-256. Wartość oczekiwana przez projekt to `590ba37633cc1deee502e6e8269d10a30bf345c2ff7ec0ca5e92840b894151bd` dla pliku startowego. Inną wersję trzeba osobno zweryfikować przed dostosowaniem hooków i układów struktur.
+For the first build, use your own disc image of the European **SLES-54903, revision 1.01** release. `read_iso_program()` requires a `BOOT2` entry for `SLES_549.03` and checks the executable size and SHA-256. The expected boot executable hash is `590ba37633cc1deee502e6e8269d10a30bf345c2ff7ec0ca5e92840b894151bd`. Verify any other revision separately before adapting hooks and structure layouts.
 
 ```powershell
-python -X utf8 castaway.py build --iso 'D:\Obrazy\Castaway-PAL.iso'
+python -X utf8 castaway.py build --iso 'D:\Images\Castaway-PAL.iso'
 ```
 
-`Zbuduj.cmd` przekazuje dodatkowe parametry temu samemu podpoleceniu. Bez `--iso` skrypt wybiera przygotowany `Gra Windows/Data` z manifestem, a gdy go brakuje, wymaga dokładnie jednego `*.iso` w katalogu projektu. `--jobs` ustawia równoległość kompilacji. Przy problemach z pamięcią zacznij od `--jobs 2`.
+`Build.cmd` forwards extra arguments to the same subcommand. Without `--iso`, the script uses a prepared `Gra Windows/Data` directory with a manifest. If that directory is unavailable, the script requires exactly one `*.iso` in the project directory. `--jobs` sets build parallelism. Start with `--jobs 2` if the build runs short of memory.
 
-Kolejność etapów w `castaway.py::build()`
+### Build sequence
 
-1. Pobranie checkoutu `ps2-native-recomp` w rewizji `2a1cbfe7c355d5a3d6830810879b399868d760c1`, następnie nałożenie patchy w kolejności nazw. Pracuj nad zmianami w `patches/`. Stan checkoutu w `.work` można odtworzyć z tych plików.
-2. Sprawdzenie obrazu lub przygotowanych danych, pobranie zależności i zbudowanie `eerecomp.exe`.
-3. Generacja C++ z lokalnego programu PAL do `.work/generated-pal/`. `native/entries.txt` podaje dodatkowe punkty wejścia, `native/probes.txt` punkty obserwacji. Znacznik `.input` uwzględnia skrót programu, generatora i obu list.
-4. Opcjonalne przetwarzanie lokalnych nagrań VU przez `vurecomp`. Skrypt pomija ten etap przy pustych `.work/vu-recordings/vu1/` i `.work/vu-recordings/vu0/`. Wpływ odtworzenia całej rozgrywki bez wcześniej wygenerowanych tabel VU wymaga osobnego sprawdzenia. Upstream opisuje zbieranie lokalnych danych we własnym środowisku testowym. [Dokumentacja VU przypiętej rewizji](https://github.com/exoteric33/ps2-native-recomp/blob/2a1cbfe7c355d5a3d6830810879b399868d760c1/docs/vu0-native.md)
-5. Generacja `castaway_messages.inc` na podstawie JSON, konfiguracja CMake z `PS2_GENERATED` i `CASTAWAY_ACCESSIBILITY_DIR`, a następnie budowa `ps2run.exe`.
-6. Import i weryfikacja plików z obrazu do `Gra Windows/Data`, skopiowanie DLL, plików licencyjnych zależności i instrukcji HTML oraz instalacja programu `The Sims 2 - Bezludna Wyspa.exe`.
+1. Check out `ps2-native-recomp` at revision `2a1cbfe7c355d5a3d6830810879b399868d760c1` and apply the patches in filename order. Keep changes in `patches/` so you can recreate the checkout under `.work/`.
+2. Validate the disc image or prepared data, download dependencies, and build `eerecomp.exe`.
+3. Generate C++ from the local PAL executable into `.work/generated-pal/`. `native/entries.txt` lists extra entry points and `native/probes.txt` lists instrumentation points. The `.input` stamp includes hashes of the executable, generator, and both lists.
+4. Optionally process local VU recordings with `vurecomp`. The script skips this step when both `.work/vu-recordings/vu1/` and `.work/vu-recordings/vu0/` are empty. A full playthrough without previously generated VU tables still needs separate verification. The upstream documentation covers collecting those inputs locally. [VU documentation at the pinned revision](https://github.com/exoteric33/ps2-native-recomp/blob/2a1cbfe7c355d5a3d6830810879b399868d760c1/docs/vu0-native.md)
+5. Generate `castaway_messages.inc` from JSON, configure CMake with `PS2_GENERATED` and `CASTAWAY_ACCESSIBILITY_DIR`, and build `ps2run.exe`.
+6. Import and verify the disc data in `Gra Windows/Data`. Copy the DLLs, dependency licenses, and HTML guide, then install `The Sims 2 - Bezludna Wyspa.exe`.
 
-Po budowaniu włącz NVDA i uruchom `Uruchom gre.cmd` lub `python -X utf8 castaway.py play`. Instalacja znajduje biblioteki i dane względem programu. Nazwa okna zaczyna się po angielsku, a po odczytaniu ważnego identyfikatora gry przyjmuje język wybrany w grze.
+After building, start NVDA and run `Launch.cmd` or `python -X utf8 castaway.py play`. The executable finds libraries and data relative to its own location. The window title starts in English and switches to the selected game language after a valid language ID becomes available.
 
-## Wewnętrzne ścieżki wykonania
+## Runtime architecture
 
-### Odczyt i sterowanie
+### Game state and controls
 
-- `native/pal_memory.hpp` sprawdza dostęp do pamięci PAL oraz przekształca tekst UTF-16 gry na UTF-8. Adresy i przesunięcia w `native/ui.cpp` i `native/world.cpp` odnoszą się do konkretnej rewizji. Sprawdzaj ważność wskaźników dla rozruchu, ładowania i zmiany lokacji.
-- `native/ui.cpp` rozpoznaje ekran z hooków i danych gry. `observe()` zbiera tekst i stan, `read()` obsługuje jawny odczyt F6, `announcement()` publikuje zmianę focusu, a `menu_key()` i powiązane metody obsługują sterowanie zależne od ekranu. Obejmuje menu główne, kreator Sima i załogi, pauzę, plany, wyposażenie, dialogi, mapę, gotowanie i napisy końcowe.
-- `native/world.cpp` zbiera cele, odczytuje dostępność akcji, aktualizuje wybór i prowadzenie. `ScanScope::location` służy do przeglądania całej bieżącej lokacji, a `ScanScope::interaction` pomaga znaleźć cel w zasięgu. E otwiera listę czynności wybranego obiektu, a dostępność pozycji pochodzi z aktywnego Sima i gry. Zmiana lokacji, zniknięcie celu i przejście do menu wpływają na aktualność wyboru.
-- Istotne wejścia w `world.cpp` to `step()`, `refresh()`, `command()`, `interaction_key()`, `poll_announcement()` i `steer_pad()`. Właściwe odczyty i wywołania funkcji gry przechodzą przez hooki na wątku symulacji. Stan współdzielony ze zdarzeniami SDL jest chroniony między innymi przez `scanner.mutex`. Utrzymuj istniejącą kolejność publikowania zdarzeń i kontroli aktualności celów.
-- Logika umieszczania w `native/ui.cpp` i `native/world.cpp` uwzględnia rozmiar i orientację przedmiotu, wynik walidatora gry, przejścia i obszar szałasu. `hut_recipes.hpp` przechowuje identyfikatory oraz względne położenia części potrzebne do rozpoznania zgrupowanych szałasów. Home przeszukuje pola, a wybór obszaru przez Page Up i Page Down zawęża wyszukiwanie do wskazanego wnętrza.
+- `native/pal_memory.hpp` checks PAL memory accesses and converts UTF-16 game text to UTF-8. Addresses and offsets in `native/ui.cpp` and `native/world.cpp` are specific to the supported revision. Check pointer validity during startup, loading, and location changes.
+- `native/ui.cpp` identifies the current screen using hooks and game data. `observe()` collects text and state, `read()` handles an explicit F6 read, `announcement()` publishes focus changes, and `menu_key()` and related functions implement screen-specific controls. It covers the main menu, Sim and crew creation, pause, plans, inventory, dialogs, the map, cooking, and credits.
+- `native/world.cpp` discovers targets, reads action availability, and updates target selection and navigation. `ScanScope::location` lets the user browse the current area. `ScanScope::interaction` helps find targets within reach. E opens the selected object's action list. Availability depends on the active Sim and the game state. Area changes, targets disappearing, and menu transitions can invalidate the selection.
+- Key entry points in `world.cpp` include `step()`, `refresh()`, `command()`, `interaction_key()`, `poll_announcement()`, and `steer_pad()`. The hooks perform game memory reads and function calls on the simulation thread. Synchronization such as `scanner.mutex` protects state shared with SDL events. Preserve the order in which the code publishes events and checks target validity.
+- Placement in `native/ui.cpp` and `native/world.cpp` considers object size and orientation, the game validator's result, passages, and hut interiors. `hut_recipes.hpp` stores part IDs and relative positions for identifying grouped huts. Home searches for available tiles. Page Up and Page Down select an area and can narrow the search to a particular interior.
 
-### Mowa, lokalizacja i grafika interfejsu
+### Speech, localization, and UI rendering
 
-- `native/accessibility.cpp` otwiera backend `NVDA` przez Prism. `speak()` przekazuje komunikat przez `prism_backend_output()`, tłumi identyczny kolejny tekst i sprawdza pierwszoplanowe okno oraz aktywny pulpit Windows. Powtórzenie pod F7 omija tłumienie duplikatu. Do badania pominiętych komunikatów porównaj fokus menu, tekst przekazany do `speak()` i wynik Prism.
-- `native/locale.cpp` wybiera zestaw 13 języków na podstawie identyfikatora gry. Tytuł zachowuje ostatni prawidłowy język podczas przejściowego braku identyfikatora. Aktywne menu używa etykiet gry i przetłumaczonych komunikatów projektu. Dodając klucz do `localization/messages.json`, podaj 12 niepustych tłumaczeń, zachowaj symbole formatu, a polski tekst wpisz jako klucz.
-- `native/pc_display.cpp` i `native/pc_keycaps.cpp` obsługują tekst warstwy PC, klawisze przypisane przez użytkownika i podmianę oznaczeń przycisków. Gdy poprawiasz skrót, sprawdź mapowanie klawisza, etykietę w grze, odczyt NVDA, tytuł okna i pomoc.
-- `patches/12-localized-window-title.patch` porównuje gotowy tytuł przed wywołaniem `SDL_SetWindowTitle()`. Zachowaj to porównanie przy zmianach tytułu, ponieważ Windows przedstawia tytuł jako nazwę okna dla NVDA.
+- `native/accessibility.cpp` opens the `NVDA` backend through Prism. `speak()` sends messages through `prism_backend_output()`, suppresses consecutive identical text, and checks the foreground window and active Windows desktop. F7 repeats the last announcement without applying duplicate suppression. When speech is missing, compare the menu focus, the text passed to `speak()`, and Prism's return status.
+- `native/locale.cpp` selects one of 13 languages using the language ID supplied by the game. The window title retains the last valid language when the ID is temporarily unavailable. The active menu uses game labels and translated project messages. For a new entry in `localization/messages.json`, use the Polish source text as the key, provide 12 nonempty translations, and preserve formatting placeholders.
+- `native/pc_display.cpp` and `native/pc_keycaps.cpp` handle PC interface text, user-assigned keys, and button label substitution. When changing a shortcut, check the key mapping, in-game label, NVDA announcement, window title, and help text.
+- `patches/12-localized-window-title.patch` compares the assembled title before calling `SDL_SetWindowTitle()`. Preserve this comparison in title changes. Windows exposes the title to NVDA as the window name.
 
-## Mapa patchy
+## Patch map
 
-| Patch | Obszar |
+| Patch | Scope |
 | --- | --- |
-| `01-accessibility` | Integracja modułów, Prism, hooki stanu i wpięcie w hosta. |
-| `02-stable-window-title`, `12-localized-window-title` | Stabilna nazwa okna i zmiana po wyborze języka. |
-| `03-windows-game-folder` | Standardowy start z katalogu klienta z plikami `Data` i `Saves`. |
-| `04-keyboard-interface` | Sterowanie klawiaturą i podpowiedzi zależne od kontekstu. |
-| `05-direct-audio` | Dźwięk w oryginalnym tempie, przygotowanie grafiki, lokalizacja i interfejs klawiszy PC. |
-| `06-interaction-menu` | Menu czynności pokazywane w zasięgu obiektu. |
-| `07-responsive-input` | Przetwarzanie wejścia, rytm pętli okna i odzyskiwanie zapasu audio po przerwach. |
-| `08-scanner-categories` | Zmiana kategorii skanera od strony obsługi klawiszy. |
-| `09-placement-confirmation`, `10-placement-shelters` | Potwierdzanie umieszczania i wybór wnętrza. |
-| `11-independent-save-slots` | Osobne zapisy, kontrola aliasów, obsługa wersji stanów i test `ps2savetest`. |
+| `01-accessibility` | Module integration, Prism, game state hooks, and host integration. |
+| `02-stable-window-title`, `12-localized-window-title` | Stable window title and updates after language selection. |
+| `03-windows-game-folder` | Standard launch from the client directory with `Data` and `Saves`. |
+| `04-keyboard-interface` | Keyboard input and contextual prompts. |
+| `05-direct-audio` | Audio at the original rate, graphics initialization, localization, and PC key labels. |
+| `06-interaction-menu` | Action menu shown within reach of an object. |
+| `07-responsive-input` | Input handling, window loop timing, and audio buffer recovery after gaps. |
+| `08-scanner-categories` | Keyboard controls for switching scanner categories. |
+| `09-placement-confirmation`, `10-placement-shelters` | Placement confirmation and selection of hut interiors. |
+| `11-independent-save-slots` | Separate saves, alias checks, save-state version handling, and the `ps2savetest` test suite. |
 
-Aktualny kod hosta powstaje po nałożeniu całej serii, więc przy zmianie okna lub sterowania czytaj także późniejsze patche. Utrzymuj patch jako zmianę względem stanu po poprzednich patchach i sprawdzaj zastosowanie całej serii na czystym checkoutcie.
+The current host code comes from the full patch series. Review later patches as well when changing window behavior or controls. Write each patch against the state left by preceding patches and verify that the full sequence applies to a clean checkout.
 
-## Diagnostyka i weryfikacja
+## Diagnostics and verification
 
-Przygotowany build sprawdzisz przez `python -X utf8 castaway.py smoke --frames 900`. Test uruchamia klienta w tle i sprawdza w `.work/test/castaway.log`, czy dotarł do limitu klatek. Używa osobnego katalogu roboczego i osobnych plików zapisu. Test startu sprawdza punkt wejścia, instalację i postęp wykonywania. Pokrycie NVDA i rozgrywki dają osobne scenariusze poniżej.
+To check a prepared build, run `python -X utf8 castaway.py smoke --frames 900`. The test runs the client in the background and checks `.work/test/castaway.log` to confirm that it reached the frame limit. It uses a separate working directory and separate save files. The smoke test checks startup, local installation, and execution progress. Use the scenarios below to test NVDA and gameplay.
 
-Podczas przygotowania przekazania wszystkie 12 patchy zastosowano od przypiętego commitu upstreamu. Każdy śledzony plik uzyskanej kopii był identyczny z plikiem z lokalnego checkoutu po patchach. Istniejący lokalny build przeszedł `python -X utf8 castaway.py smoke --frames 300`. Lokalny `ps2savetest` zakończył 94 z 94 sprawdzeń powodzeniem. Weryfikacja czystej kompilacji od zera, pełnego przejścia z NVDA i pracy bez poprzednich nagrań VU pozostaje do wykonania na lokalnych danych gry.
+For the handoff, all 12 patches applied to the pinned upstream commit. The resulting tracked files matched the corresponding files in the local patched checkout. An existing local build passed `python -X utf8 castaway.py smoke --frames 300`, and the local `ps2savetest` passed all 94 checks. A clean build from scratch, a full NVDA playthrough, and operation without the previous VU recordings still need verification using local game data.
 
 ```powershell
 cmake --build .work/native-build --target ps2savetest
 & .\.work\native-build\ps2savetest.exe .\.work\save-test
 ```
 
-Do testu slotów użyj tego samego CMake co dla bieżącego katalogu budowania. Oczekiwany wynik testu to `save files: 94 of 94 checks passed, 0 failed`. W interfejsie sprawdź dodatkowo utworzenie dwóch rozróżnialnych zapisów i wczytanie obu po ponownym uruchomieniu. Domyślne ścieżki to `Saves/zapis.dat` i `Saves/zapis-2.dat`. Pliki szybkich stanów z F5/F8 mają odrębny katalog `Saves/states`.
+For the save-slot test, use the same CMake executable that configured the current build directory. The expected result is `save files: 94 of 94 checks passed, 0 failed`. In the UI, also create two distinguishable saves and verify that both load after restarting. The default paths are `Saves/zapis.dat` and `Saves/zapis-2.dat`. Quick states from F5 and F8 use a separate `Saves/states` directory.
 
-| Obszar | Stan w kodzie oraz test odbiorczy |
+| Area | Acceptance test |
 | --- | --- |
-| Uruchomienie i tytuł okna | Zaobserwuj w NVDA nazwę przy focusie. Wybierz inny język, wróć na pulpit i ponownie ustaw focus na grze. Dostępny tytuł składa się z nazwy gry i skrótów. |
-| Menu i komunikaty | Odtwórz szybkie przechodzenie strzałkami przez języki, menu główne, pauzę, plany, ekwipunek i komunikaty samouczka. F6 ma odczytać bieżący ekran, a F7 powtórzyć ostatnią wypowiedź. |
-| Kreator i postęp | Wprowadź imię i nazwisko, zmień wygląd i wybierz członka załogi. Na wyspie sprawdź potrzeby pod F4, zbiory, cele, mapę i przejście do innej lokacji. |
-| Skaner i interakcja | Wczytaj grę, przejdź kategorie przez Ctrl z Page Up lub Page Down, a cele przez same klawisze Page. Sprawdź matę wyjętą z wyposażenia, odległy cel i nowe przejście. Użyj Home, End z W, Delete i E. Przy wyjściu sprawdź osobno czynność sąsiedniego obiektu i podróż. |
-| Układanie | Postaw szałas od kilku różnych pozycji, a następnie łóżko i stół w wybranym wnętrzu. Sprawdź Home, zmianę obszaru, obrót, Enter, komunikat o zajętym polu i ochronę przejścia. Po budowie sprawdź pojedynczą pozycję szałasu w Budowlach i dostępne naprawy w Wymagających uwagi. |
-| Przepisy i zakończenia | Sprawdź rozróżnienie między katalogiem planów i przepisem dostępnym na konkretnym stanowisku. Przeprowadź lokalną próbę zakończeń przez SOS i katamaran, a osobno próbę zdobycia skarbu. Kroki opisuje `docs/Help.html`. |
-| Dźwięk | Użyj kilku minut gry i rzeczywistego wyjścia audio. Zmierz reakcję, przerwy oraz zmianę tempa przy ruchu, zmianie lokacji i otwieraniu menu. Bezpośrednie odtwarzanie ma bufor i adaptuje zapas do urządzenia oraz przerw producenta. |
+| Startup and window title | Listen to the window name in NVDA when the game gains focus. Change the language, switch to the desktop, then focus the game again. The accessible title includes the game name and shortcuts. |
+| Menus and messages | Use the arrow keys to navigate quickly through language selection, the main menu, pause, plans, inventory, and tutorial messages. F6 should read the current screen and F7 should repeat the last announcement. |
+| Character creation and progression | Enter first and last names, change appearance, and choose a crew member. Once on the island, use F4 to check needs. Test collections, goals, the map, and travel to another area. |
+| Scanner and interaction | Load a save, switch categories with Ctrl plus Page Up or Page Down, and cycle targets with the Page keys alone. Check a sleeping mat removed from inventory, a distant target, and a new passage. Test Home, End with W, Delete, and E. Near an exit, test interacting with a neighboring object and traveling through the exit as separate actions. |
+| Placement | Place a hut from several starting positions, then place a bed and a table in a selected interior. Test Home, switching areas, rotation, Enter, the occupied tile announcement, and keeping passages clear. Once the hut is built, check for one hut entry in Structures and available repairs in Needs attention. |
+| Recipes and endings | Check how the plan catalog distinguishes recipes from those available at a particular workstation. Test the SOS ending, the catamaran ending, and the treasure hunt separately. The player guide describes each route. [Player guide](Help.html) |
+| Audio | Play for several minutes using a physical audio output. Measure response time, gaps, and changes in playback speed while moving, changing areas, and opening menus. Direct playback buffers audio and adapts the buffer to the output device and gaps in audio production. |
 
-Wynik testu zapisuj wraz z rewizją, językiem gry, użytym zapisem, trybem uruchomienia i zakresem czynności. Odsłuchanie pozwala ocenić kolejność, kompletność i czas wypowiedzi. Status wywołania Prism pomaga potwierdzić, które komunikaty dotarły do backendu NVDA.
+Record the revision, game language, save, launch mode, and actions covered for each test. Listen for speech order, completeness, and timing. Prism's return status helps confirm which messages reached the NVDA backend.
 
-Dla ukierunkowanego logowania ustaw przed uruchomieniem procesu w PowerShell `CASTAWAY_ACCESSIBILITY_LOG=1`, `CASTAWAY_UI_TRACE=1` albo `CASTAWAY_WORLD_TRACE=1`, używając składni `$env:NAZWA = '1'`. Log Prism zawiera `[prism] NVDA status=0` po udanym odwołaniu do backendu. Logi UI i świata są szczegółowe, więc do pomiarów opóźnień uruchom także próbę ze standardowymi ustawieniami. `PS2_HITCH_LOG` przyjmuje próg czasu w milisekundach, a `PS2_AUDIO_DUMP` wskazuje ścieżkę wyjściową do lokalnej diagnostyki audio.
+To enable focused logging, set `CASTAWAY_ACCESSIBILITY_LOG=1`, `CASTAWAY_UI_TRACE=1`, or `CASTAWAY_WORLD_TRACE=1` in PowerShell before starting the game. Use the syntax `$env:NAME = '1'`. A successful call to the NVDA backend produces `[prism] NVDA status=0` in the Prism log. UI and world traces are detailed, so also benchmark latency with standard logging settings. `PS2_HITCH_LOG` takes a threshold in milliseconds, and `PS2_AUDIO_DUMP` specifies the output path for local audio diagnostics.

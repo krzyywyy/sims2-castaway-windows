@@ -86,7 +86,7 @@ static string ReadHeaderLine(BinaryReader reader)
             return line.ToString().TrimEnd('\r');
         line.Append((char)value);
     }
-    throw new InvalidDataException("Nagłówek klatki jest zbyt długi.");
+    throw new InvalidDataException("The frame header is too long.");
 }
 
 static Frame ReadFrame(string path, int maxDimension)
@@ -94,18 +94,18 @@ static Frame ReadFrame(string path, int maxDimension)
     using var stream = File.OpenRead(path);
     using var reader = new BinaryReader(stream);
     if (ReadHeaderLine(reader) != "P6")
-        throw new InvalidDataException("Oczekiwano obrazu PPM P6.");
+        throw new InvalidDataException("Expected a P6 PPM image.");
     var size = ReadHeaderLine(reader).Split(' ', StringSplitOptions.RemoveEmptyEntries);
     if (size.Length != 2 ||
         !int.TryParse(size[0], NumberStyles.None, CultureInfo.InvariantCulture, out var width) ||
         !int.TryParse(size[1], NumberStyles.None, CultureInfo.InvariantCulture, out var height) ||
         width <= 0 || height <= 0 || width > maxDimension || height > maxDimension ||
         ReadHeaderLine(reader) != "255")
-        throw new InvalidDataException("Nieprawidłowe wymiary albo głębia koloru klatki.");
+        throw new InvalidDataException("Invalid frame dimensions or color depth.");
     var expectedBytes = checked(3 * width * height);
     var pixels = reader.ReadBytes(expectedBytes);
     if (pixels.Length != expectedBytes || stream.Position != stream.Length)
-        throw new InvalidDataException("Nieprawidłowa długość danych klatki.");
+        throw new InvalidDataException("Invalid frame data length.");
     return new Frame(width, height, pixels);
 }
 

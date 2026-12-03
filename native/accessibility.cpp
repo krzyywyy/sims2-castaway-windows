@@ -55,7 +55,7 @@ void open(SDL_Window *window) {
     speech_context = prism_init(nullptr);
     if (speech_context) nvda_id = prism_registry_id(speech_context, "NVDA");
     if (!nvda_id) {
-        std::fprintf(stderr, "[prism] Nie można przygotować obsługi NVDA.\n");
+        std::fprintf(stderr, "[prism] Could not initialize NVDA support.\n");
         close();
         return;
     }

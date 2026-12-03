@@ -167,9 +167,9 @@ def verify_groups(lines):
         if loose or huts.count(attention) > 1 or huts.count(buildings) > 1:
             raise SystemExit(f"Duplicate hut or separate hut parts in {phase} stage.")
         if phase == "pending" and huts != [attention]:
-            raise SystemExit("The unfinished hut must appear once in Wymagające uwagi.")
+            raise SystemExit("The unfinished hut must appear once in Needs attention.")
         if phase == "built" and buildings not in huts:
-            raise SystemExit("Missing completed hut in Budowle.")
+            raise SystemExit("Missing completed hut in Structures.")
     if not any(line.startswith("[shelter-finish]") and "Buduj" in line for line in lines):
         raise SystemExit("Native building menu was not reached from the scanner.")
     if not any(line.startswith("[hut-post-build-keyboard]") and "Budowle. Szałas." in line for line in lines):

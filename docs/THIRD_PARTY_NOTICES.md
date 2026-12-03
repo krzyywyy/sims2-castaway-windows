@@ -1,6 +1,6 @@
-# Kod zewnętrzny
+# Third-party notices
 
-Poprawki w `patches/` są przeznaczone dla rewizji `2a1cbfe7c355d5a3d6830810879b399868d760c1` projektu ps2-native-recomp i przytaczają fragmenty jego kodu jako kontekst. Poniżej znajduje się nota z tej rewizji. [Plik licencji ps2-native-recomp](https://github.com/exoteric33/ps2-native-recomp/blob/2a1cbfe7c355d5a3d6830810879b399868d760c1/LICENSE)
+The patches in `patches/` target revision `2a1cbfe7c355d5a3d6830810879b399868d760c1` of ps2-native-recomp and include excerpts of its code as patch context. The notice below comes from that revision. [ps2-native-recomp license](https://github.com/exoteric33/ps2-native-recomp/blob/2a1cbfe7c355d5a3d6830810879b399868d760c1/LICENSE)
 
 ```text
 MIT License
@@ -27,4 +27,4 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-Skrypt budowania pobiera Prism, SDL2 i pozostałe zależności. Podczas instalacji do `Gra Windows` skrypt kopiuje dokumenty dołączone do biblioteki uruchomieniowej, SDL2, Prism i NVDA Controller.
+The build script downloads Prism, SDL2, and the other dependencies. When it installs the build in `Gra Windows`, it copies the license notices supplied with the runtime, SDL2, Prism, and NVDA Controller.

@@ -1,17 +1,17 @@
-# Narzędzia diagnostyczne
+# Diagnostic tools
 
-`work/` zawiera zachowane skrypty testowe i scenariusze z prac nad wersją Windows. Zachowuje układ katalogu `.work/`, ponieważ skrypty wyznaczają położenie kodu, kompilacji i danych na podstawie tej ścieżki.
+`work/` contains test scripts and scenarios from development of the Windows version. It mirrors the `.work/` layout so the scripts can find source files, builds, and data at their expected paths.
 
-Uruchamiaj je z katalogu projektu. Poniższe polecenia przywracają robocze ścieżki w świeżej kopii repozytorium po opisanym w README zbudowaniu gry.
+In a fresh checkout, follow the [build instructions](../README.md#build-and-run) and run these commands from the repository root to restore the expected paths.
 
 ```powershell
 New-Item -ItemType Directory -Force .work | Out-Null
 Copy-Item -Path 'diagnostics/work/*' -Destination .work -Recurse
 ```
 
-- `work/investigation/*_regression.py` obejmuje między innymi menu i plany, tytuł okna, sloty zapisu, skaner, interakcje przy przejściach oraz ustawianie mebli w szałasach.
-- `work/investigation/build_background_driver.py` i `background_driver.inc` budują narzędzie do odtwarzania scenariuszy `.plan` w tle. Punktem odniesienia jest lokalna, zgodna kompilacja w `.work/native-build`.
-- `work/investigation/pc_keyboard_win32.py`, `pc_wasapi.py` i `pc_performance.py` służą do badań klawiatury, dźwięku i wydajności na Windows.
-- `work/investigation/pal.py` wymaga `capstone`. Skrypty analizujące obrazy takie jak `frame.py` i `snapshot_series.py` używają `Pillow`. Te pakiety są opcjonalne dla budowania gry.
+- `work/investigation/*_regression.py` covers menus and plans, window titles, save slots, the scanner, interactions near exits, and furniture placement inside shelters.
+- `work/investigation/build_background_driver.py` and `background_driver.inc` build a tool that runs `.plan` scenarios in the background. The tool uses a compatible local build in `.work/native-build`.
+- `work/investigation/pc_keyboard_win32.py`, `pc_wasapi.py`, and `pc_performance.py` test keyboard input, audio, and performance on Windows.
+- `work/investigation/pal.py` requires `capstone`. Image analysis scripts such as `frame.py` and `snapshot_series.py` use `Pillow`. Both packages are optional for building the game.
 
-Skrypty powstawały dla kolejnych wersji projektu. Przed uruchomieniem sprawdź ich argumenty i zastąp ścieżki do lokalnych wejść. Część scenariuszy wymaga testowego zapisu z konkretną lokacją, językiem lub stanem gry. Testy klawiatury Win32 mogą używać aktywnego okna. Zacznij od testu startu opisanego w głównym README, a scenariusze z zapisami uruchamiaj na kopiach testowych.
+The scripts were written for different revisions of the project. Check the arguments and set paths to your local inputs before running them. Some scenarios require a test save with a specific location, language, or game state. Win32 keyboard tests may use the active window. Start with the smoke test in the main README and use copies of save files when running scenarios that require them.

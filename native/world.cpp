@@ -1393,7 +1393,7 @@ void keep_passage_for_interaction(ps2::Cpu &cpu) {
             }
         }
     }
-    // Take the native outside-trigger branch. Explicit Przejdź calls the portal entry point directly.
+    // Take the native outside-trigger branch. The Travel action calls the portal entry point directly.
     if (using_object) {
         deferred_passages.push_back({portal, actor, grid, radius});
         cpu.r[2].d[0] = 1;

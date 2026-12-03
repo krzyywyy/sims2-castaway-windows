@@ -1027,7 +1027,7 @@ def raise_food(minimum):
         if food >= minimum:
             return
         food = eat_nearby()
-    raise RuntimeError(f'Pożywienie {food} procent, expected at least {minimum}')
+    raise RuntimeError(f'Hunger is at {food} percent. Expected at least {minimum}.')
 
 
 def shell_pickup():
@@ -1498,7 +1498,7 @@ with log.open('wb') as report:
                     break
                 send(0x28, .85, extended=True)
             else:
-                raise RuntimeError('Włócznia z bambusa not found in quick inventory')
+                raise RuntimeError('Bamboo Spear not found in quick inventory.')
             send(0x20, 3, explain=True)
             send(0x74, 2)
         if mode == 'fish':

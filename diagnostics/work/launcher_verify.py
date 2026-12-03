@@ -71,7 +71,7 @@ folder = work / 'play'
 folder.mkdir(exist_ok=True)
 log = folder / 'castaway.log'
 env = dict(os.environ, CASTAWAY_ACCESSIBILITY='1', CASTAWAY_ACCESSIBILITY_LOG='1', PS2_WINDOW_TITLE='Castaway NVDA test launcher 8193', PS2_EE_LIVE='0', PS2_NO_BEEP='1')
-cmd = ['cmd.exe', '/d', '/c', 'call', 'Uruchom gre.cmd']
+cmd = ['cmd.exe', '/d', '/c', 'call', 'Launch.cmd']
 previous = u.GetForegroundWindow()
 with (work / 'launcher-test.log').open('wb') as f:
     p = Popen(cmd, cwd=work.parent, env=env, stdout=f, stderr=f)
