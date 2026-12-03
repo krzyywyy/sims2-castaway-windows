@@ -1,0 +1,684 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4790a9d..56e0f62 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -652,6 +652,15 @@ if(PS2_GENERATED)
+     if(SDL2_FOUND AND NOT EMSCRIPTEN)
+         target_sources(ps2run PRIVATE host/window.cpp host/keymap.cpp host/quickmenu.cpp host/stretch.cpp)
+         target_compile_definitions(ps2run PRIVATE PS2_WINDOW)
++        if(WIN32 AND CASTAWAY_ACCESSIBILITY_DIR)
++            target_sources(ps2run PRIVATE
++                "${CASTAWAY_ACCESSIBILITY_DIR}/accessibility.cpp"
++                "${CASTAWAY_ACCESSIBILITY_DIR}/ui.cpp"
++                "${CASTAWAY_ACCESSIBILITY_DIR}/world.cpp")
++            target_include_directories(ps2run PRIVATE "${CASTAWAY_ACCESSIBILITY_DIR}" "${CASTAWAY_PRISM_INCLUDE}")
++            target_link_libraries(ps2run PRIVATE "${CASTAWAY_PRISM_LIBRARY}")
++            target_compile_definitions(ps2run PRIVATE CASTAWAY_ACCESSIBILITY)
++        endif()
+         if(WIN32 AND PS2_WIN_STATIC AND TARGET SDL2::SDL2-static)
+             target_link_libraries(ps2run PRIVATE SDL2::SDL2-static)
+         else()
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+index 2241140..bec28b7 100644
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -169,6 +169,11 @@ const char *sharp_2d_word(int sharp) {
+ std::string with_sharp_2d(const std::string &file_text, int sharp) { return with_line(file_text, "sharp2d", std::string("sharp_2d = ") + sharp_2d_word(sharp)); }
+ 
+ bool is_reserved(int input) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    if (input == SDL_SCANCODE_F4 || input == SDL_SCANCODE_F6 || input == SDL_SCANCODE_F7 || input == SDL_SCANCODE_PAGEUP ||
++        input == SDL_SCANCODE_PAGEDOWN || input == SDL_SCANCODE_HOME || input == SDL_SCANCODE_END ||
++        input == SDL_SCANCODE_DELETE || input == SDL_SCANCODE_F10) return true;
++#endif
+     return input == SDL_SCANCODE_F1 || input == SDL_SCANCODE_F2 || input == SDL_SCANCODE_F5 || input == SDL_SCANCODE_F8 || input == SDL_SCANCODE_F9 || input == SDL_SCANCODE_F11;
+ }
+ 
+@@ -180,8 +185,13 @@ Config defaults() {
+     set(RightUp, {SDL_SCANCODE_I}), set(RightDown, {SDL_SCANCODE_K}), set(RightLeft, {SDL_SCANCODE_J}), set(RightRight, {SDL_SCANCODE_L});
+     set(Cross, {SDL_SCANCODE_SPACE, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER});
+     set(Circle, {SDL_SCANCODE_E, kMouseMiddle});
++#ifdef CASTAWAY_ACCESSIBILITY
++    set(Square, {SDL_SCANCODE_Z, kMouseLeft});
++    set(Triangle, {SDL_SCANCODE_T, kMouseRight});
++#else
+     set(Square, {kMouseLeft});
+     set(Triangle, {kMouseRight});
++#endif
+     set(L1, {SDL_SCANCODE_LSHIFT, kMouseX2});
+     set(R1, {SDL_SCANCODE_F});
+     set(L2, {SDL_SCANCODE_Q});
+@@ -190,7 +200,11 @@ Config defaults() {
+     set(R3, {SDL_SCANCODE_C});
+     set(Start, {SDL_SCANCODE_ESCAPE});
+     set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
++#ifdef CASTAWAY_ACCESSIBILITY
++    set(Roll, {});
++#else
+     set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
++#endif
+     set(Rage, {SDL_SCANCODE_V});
+     set(Help, {});  // H used to be the key card; it was easy to hit by mistake, F1 opens the quick menu now
+     set(Menu, {});
+@@ -364,6 +378,9 @@ std::string default_file_text() {
+         "# Mouse: Left Mouse, Right Mouse, Middle Mouse, Mouse X1 and Mouse X2 (the two side buttons), Wheel Up, Wheel Down.\n"
+         "# F1, F2, F5, F8, F9 and F11 belong to the program (quick menu, picture look, quick save, quick load, problem report,\n"
+         "# full screen). On some laptops they need the Fn key: Fn + F1 opens the quick menu.\n"
++#ifdef CASTAWAY_ACCESSIBILITY
++        "# F6 reads the game screen and F7 repeats the last announcement.\n"
++#endif
+         "# A line that cannot be read is ignored and written to the log (logs folder); the rest still works.\n"
+         "\n";
+     for (int a = 0; a < ActionCount; ++a) {
+diff --git a/host/main.cpp b/host/main.cpp
+index 4a61dfb..0164a42 100644
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -14,6 +14,9 @@
+ #ifdef PS2_PROFILE
+ #include "profile.hpp"
+ #endif
++#ifdef CASTAWAY_ACCESSIBILITY
++#include "world.hpp"
++#endif
+ 
+ #include <algorithm>
+ #include <cctype>
+@@ -653,6 +656,9 @@ static int run_threads_headless(const std::function<int()> &emulate) {
+ }
+ 
+ int main(int argc, char **argv) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    castaway::world::initialize();
++#endif
+     // first: what can go wrong from here on is reported (crash::install), and this thread keeps stack for the report
+ #ifdef _WIN32
+     ps2::host::reserve_crash_stack();
+diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
+index dc0c9d7..8674531 100644
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -326,6 +326,27 @@ void Menu::draw_keys(int window_width, int window_height, const Values &values,
+     c.text(text_x, y, s, kFixed, kDim);
+ }
+ 
++std::string Menu::focused_text(const Values &values) const {
++    if (page_ == Page::main) {
++        switch (kCommands[selected_]) {
++        case Command::resume: return "Wznów grę. F1.";
++        case Command::save: return "Szybki zapis. F5.";
++        case Command::load: return "Szybkie wczytanie. F8.";
++        case Command::fullscreen: return values.fullscreen ? "Pełny ekran włączony. F11." : "Pełny ekran wyłączony. F11.";
++        case Command::keys: return "Pokaż sterowanie.";
++        case Command::change_keys: return "Zmień klawisze.";
++        case Command::quit: return quit_armed_ ? "Naciśnij Enter ponownie, aby zakończyć." : "Zakończ grę.";
++        default: return entry_text(selected_, values, quit_armed_);
++        }
++    }
++    const int n = static_cast<int>(values.key_rows.size());
++    if (selected_ == n) return defaults_armed_ ? "Potwierdź przywrócenie domyślnych klawiszy." : "Przywróć domyślne klawisze.";
++    if (selected_ > n) return "Wróć.";
++    if (capturing_) return "Naciśnij nowy klawisz. Escape anuluje.";
++    const auto &row = values.key_rows[selected_];
++    return row.label + ". " + row.keys + ". " + values.key_note;
++}
++
+ void Menu::draw(int window_width, int window_height, const Values &values, Picture &out) {
+     if (page_ == Page::keys) {
+         draw_keys(window_width, window_height, values, out);
+diff --git a/host/quickmenu.hpp b/host/quickmenu.hpp
+index 0d7f486..3f3d890 100644
+--- a/host/quickmenu.hpp
++++ b/host/quickmenu.hpp
+@@ -60,6 +60,7 @@ public:
+     void stop_capture() { capturing_ = false; }
+     bool back();                                         // from the keys page to the main page; false when already there              // the mouse: highlight the entry under the pointer (window pixels); false when none is
+     void draw(int window_width, int window_height, const Values &values, Picture &out);
++    std::string focused_text(const Values &values) const;
+     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded")
+     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
+ 
+diff --git a/host/window.cpp b/host/window.cpp
+index d984894..eb8425b 100644
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -4,6 +4,12 @@
+ 
+ #include "ps2/system.hpp"
+ 
++#ifdef CASTAWAY_ACCESSIBILITY
++#include "accessibility.hpp"
++#include "ui.hpp"
++#include "world.hpp"
++#endif
++
+ #ifdef _WIN32
+ #define NOMINMAX
+ #define WIN32_LEAN_AND_MEAN
+@@ -41,6 +47,7 @@
+ #include <cstdint>
+ #include <cstdio>
+ #include <cstdlib>
++#include <optional>
+ #include <string>
+ #include <thread>
+ #include <vector>
+@@ -151,6 +158,10 @@ SDL_Texture *g_menu_texture = nullptr;  // the panel for the SDL renderer (PS2_S
+ int g_menu_texture_w = 0, g_menu_texture_h = 0;
+ Uint32 g_menu_opened_ticks = 0;
+ bool g_block_input[2] = {};
++#ifdef CASTAWAY_ACCESSIBILITY
++bool g_text_entry = false;
++std::array<bool, SDL_NUM_SCANCODES> g_consumed_keys{};
++#endif
+ int g_stick_step[2] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
+ // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
+ int g_scale_now = 1, g_scale_next = 1;
+@@ -698,6 +709,9 @@ void mouse_stick_value(std::uint8_t &x, std::uint8_t &y) {
+ 
+ // the keyboard and the mouse as the first controller
+ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, std::uint8_t &rx, std::uint8_t &ry) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    if (g_text_entry) return;
++#endif
+     static const std::uint16_t kDpad[] = {kUp, kDown, kLeft, kRight};
+     const Uint8 *keys = SDL_GetKeyboardState(nullptr);
+     // mouse buttons only count while the window is the one in front (a click on another window is not for the game)
+@@ -713,7 +727,12 @@ void read_keyboard(std::uint16_t &pressed, std::uint8_t &lx, std::uint8_t &ly, s
+         case keymap::kMouseX2: return (mouse & SDL_BUTTON_X2MASK) != 0;
+         case keymap::kWheelUp: return static_cast<Sint32>(g_wheel_up_until - now) > 0;
+         case keymap::kWheelDown: return static_cast<Sint32>(g_wheel_down_until - now) > 0;
+-        default: return input > 0 && input < SDL_NUM_SCANCODES && keys[input] != 0;
++        default:
++#ifdef CASTAWAY_ACCESSIBILITY
++            return input > 0 && input < SDL_NUM_SCANCODES && !g_consumed_keys[input] && keys[input] != 0;
++#else
++            return input > 0 && input < SDL_NUM_SCANCODES && keys[input] != 0;
++#endif
+         }
+     };
+     const auto any = [&](int action) {
+@@ -813,6 +832,14 @@ void poll_port(int port) {
+     } else {
+         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
+     }
++#ifdef CASTAWAY_ACCESSIBILITY
++    const bool castaway_input = castaway::access::is_enabled() && !g_menu.is_open() &&
++        (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
++    if (port == 0) castaway::ui::sample_start_button(castaway_input && (pressed & kStart) != 0);
++    if (port == 0 && castaway_input) {
++        castaway::world::steer_pad(lx, ly, (pressed & (kStart | kCircle | kCross | kTriangle | kSelect)) != 0);
++    }
++#endif
+     static std::uint64_t last[2] = {~0ull, ~0ull};
+     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
+                                 (static_cast<std::uint64_t>(ly) << 40) | (static_cast<std::uint64_t>(l2) << 48) | (static_cast<std::uint64_t>(r2) << 56);
+@@ -913,6 +940,9 @@ void menu_paint(bool show_again = true) {
+             for (int a = 0; a < keymap::kChangeableCount; ++a) v.key_rows.push_back({keymap::action_label(a), keymap::keys_text(g_keys, a)});
+             v.key_note = g_key_note;
+         }
++#ifdef CASTAWAY_ACCESSIBILITY
++        if (castaway::access::is_enabled()) castaway::access::speak(g_menu.focused_text(v));
++#endif
+         g_menu.draw(w, h, v, g_menu_picture);
+     } else {
+         quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
+@@ -966,6 +996,10 @@ void menu_show_again() {
+ 
+ void open_menu(const char *why) {
+     if (g_menu.is_open()) return;
++#ifdef CASTAWAY_ACCESSIBILITY
++    castaway::access::discard_frame();
++    castaway::world::release_controls();
++#endif
+     reload_keys_if_changed();
+     g_note_text.clear();
+     g_key_note.clear();
+@@ -986,6 +1020,9 @@ void open_menu(const char *why) {
+ void close_menu(const char *why) {
+     if (!g_menu.is_open()) return;
+     g_menu.close();
++#ifdef CASTAWAY_ACCESSIBILITY
++    castaway::access::speak("Powrót do gry.");
++#endif
+     g_block_input[0] = g_block_input[1] = true;
+     menu_paint();  // takes the panel away (shown at once, before the game's next picture)
+     SDL_ShowCursor(SDL_DISABLE);
+@@ -1255,6 +1292,27 @@ bool menu_event(const SDL_Event &e) {
+ void show_notice() {
+     ps2::QuickNotice n;
+     if (ps2::quick_notice(n)) {
++#ifdef CASTAWAY_ACCESSIBILITY
++        if (n.kind == 2) {
++            castaway::world::release_controls(true);
++            castaway::access::speak("Wczytano szybki zapis.", true);
++        } else if (n.kind == 1) {
++            castaway::access::speak("Utworzono szybki zapis.", true);
++        } else if (n.text == "Saving (F5)...") {
++            castaway::access::speak("Zapisuję grę.", true);
++        } else if (n.text == "Loading (F8)...") {
++            castaway::access::speak("Wczytuję grę.", true);
++        } else if (n.text.starts_with("No quick save yet")) {
++            castaway::access::speak("Brak szybkiego zapisu. F5 zapisuje grę.", true);
++        } else if (n.text.starts_with("Could not save")) {
++            castaway::access::speak("Nie udało się zapisać gry.", true);
++        } else if (n.text.starts_with("Could not load") || n.text.starts_with("The newest quick save") ||
++                   n.text.starts_with("The quick load failed")) {
++            castaway::access::speak("Nie udało się wczytać szybkiego zapisu.", true);
++        } else {
++            castaway::access::speak(n.text);
++        }
++#endif
+         g_notice_text = n.text;
+         g_notice_until = SDL_GetTicks() + (n.kind == 0 ? 5000u : 6000u);
+         if (g_note_wanted && n.kind > 0) {  // the answer to a save or load that the menu asked for: shown over the picture for a moment
+@@ -1302,6 +1360,18 @@ struct EventTimer {
+ };
+ 
+ void poll() {
++#ifdef CASTAWAY_ACCESSIBILITY
++    const bool text_entry = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) &&
++        !g_menu.is_open() && castaway::access::is_enabled() && castaway::ui::keyboard_active();
++    if (text_entry != g_text_entry) {
++        g_text_entry = text_entry;
++        if (g_text_entry) SDL_StartTextInput();
++        else {
++            SDL_StopTextInput();
++            g_block_input[0] = true;
++        }
++    }
++#endif
+     window_stage("window thread: starting a pass of poll()");
+     if (!g_script.empty()) play_pad_script();
+     ps2::quick_watchdog();
+@@ -1311,11 +1381,127 @@ void poll() {
+         window_stage("handling a window event");
+         const EventTimer event_timer{e.type};
+         if (e.type == SDL_QUIT) {
++#ifdef CASTAWAY_ACCESSIBILITY
++            castaway::access::close();
++#endif
+             ps2::flush_memory_card();  // right away: a save made a moment ago must not wait for the emulation to wind down
+             ps2::halt("window closed");
+             close_menu("the window was closed");  // a game that waits for the menu must go on to see the halt
+         }
++#ifdef CASTAWAY_ACCESSIBILITY
++        if (e.type == SDL_KEYUP && e.key.keysym.scancode < SDL_NUM_SCANCODES)
++            g_consumed_keys[e.key.keysym.scancode] = false;
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) g_consumed_keys.fill(false);
++        if (g_text_entry && e.type == SDL_TEXTINPUT) {
++            castaway::ui::input_text(e.text.text);
++            continue;
++        }
++        if (g_text_entry && e.type == SDL_KEYDOWN) {
++            using castaway::ui::Edit;
++            switch (e.key.keysym.scancode) {
++            case SDL_SCANCODE_BACKSPACE: castaway::ui::edit(Edit::backspace); continue;
++            case SDL_SCANCODE_RETURN:
++            case SDL_SCANCODE_KP_ENTER:
++                if (!e.key.repeat) castaway::ui::edit(Edit::enter);
++                continue;
++            case SDL_SCANCODE_ESCAPE:
++                if (!e.key.repeat) castaway::ui::edit(Edit::cancel);
++                continue;
++            case SDL_SCANCODE_A:
++                if (e.key.keysym.mod & KMOD_CTRL) castaway::ui::edit(Edit::select_all);
++                continue;
++            default: break;
++            }
++        }
++        if (castaway::access::is_enabled() && e.type == SDL_KEYDOWN && !e.key.repeat) {
++            const auto key = e.key.keysym.scancode;
++            if (key == SDL_SCANCODE_F6) {
++                if (g_menu.is_open()) castaway::access::repeat();
++                else castaway::access::request_frame(false);
++                continue;
++            }
++            if (key == SDL_SCANCODE_F7) {
++                castaway::access::repeat();
++                continue;
++            }
++            if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F3) {
++                castaway::access::discard_frame();
++                castaway::access::speak(castaway::world::toggle_range(), true);
++                continue;
++            }
++            if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F4) {
++                castaway::access::discard_frame();
++                castaway::world::request_needs();
++                continue;
++            }
++            if (!g_text_entry && !g_menu.is_open() && (key == SDL_SCANCODE_PAGEUP || key == SDL_SCANCODE_PAGEDOWN)) {
++                castaway::access::discard_frame();
++                const int direction = key == SDL_SCANCODE_PAGEUP ? -1 : 1;
++                const bool category = (e.key.keysym.mod & KMOD_CTRL) != 0;
++                if (!category && (castaway::ui::step_map(direction) || castaway::ui::step_credits(direction))) continue;
++                castaway::access::speak(castaway::world::step(direction, category), true);
++                continue;
++            }
++            if (!g_text_entry && !g_menu.is_open() && (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) &&
++                castaway::ui::confirm_ingredients()) {
++                g_consumed_keys[key] = true;
++                continue;
++            }
++            if (!g_text_entry && !g_menu.is_open()) {
++                if (key == SDL_SCANCODE_HOME) {
++                    const auto placement = castaway::ui::find_placement();
++                    if (!placement.empty()) {
++                        castaway::access::discard_frame();
++                        castaway::access::speak(placement, true);
++                        continue;
++                    }
++                }
++                using castaway::world::Command;
++                std::optional<Command> command;
++                switch (key) {
++                case SDL_SCANCODE_HOME: command = Command::walk; break;
++                case SDL_SCANCODE_END: command = Command::lock; break;
++                case SDL_SCANCODE_DELETE:
++                    command = (e.key.keysym.mod & KMOD_CTRL) ? Command::relocate_adjacent : Command::relocate;
++                    break;
++                case SDL_SCANCODE_F10: command = Command::interact; break;
++                case SDL_SCANCODE_F8:
++                    castaway::access::discard_frame();
++                    castaway::ui::reset();
++                    castaway::world::release_controls(true);
++                    break;
++                default: break;
++                }
++                if (command) {
++                    castaway::access::discard_frame();
++                    castaway::access::speak(castaway::world::command(*command), true);
++                    continue;
++                }
++            }
++        }
++#endif
+         if (menu_event(e)) continue;
++#ifdef CASTAWAY_ACCESSIBILITY
++        if (castaway::access::is_enabled() && !g_menu.is_open()) {
++            if (!g_text_entry && e.type == SDL_KEYDOWN && !e.key.repeat) {
++                const auto key = e.key.keysym.scancode;
++                for (int action : {keymap::DpadUp, keymap::DpadDown, keymap::DpadLeft, keymap::DpadRight,
++                                   keymap::Cross, keymap::Circle, keymap::Square, keymap::Triangle,
++                                   keymap::L1, keymap::R1, keymap::L2, keymap::R2, keymap::Start}) {
++                    const auto &bindings = g_keys.inputs[action];
++                    if (std::find(bindings.begin(), bindings.end(), key) != bindings.end()) {
++                        castaway::access::request_frame(true);
++                        break;
++                    }
++                }
++            } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
++                castaway::access::request_frame(true);
++            } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
++                castaway::access::discard_frame();
++                castaway::world::release_controls();
++            }
++        }
++#endif
+         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
+         // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
+         // host/keymap.cpp); a help key of the player's own shows the key card at once
+@@ -1359,6 +1545,18 @@ void poll() {
+     const auto after_events = ps2::hitch::on() ? ps2::hitch::Clock::now() : ps2::hitch::Clock::time_point{};
+     poll_port(0);
+     poll_port(1);
++#ifdef CASTAWAY_ACCESSIBILITY
++    if (castaway::access::is_enabled() && !g_menu.is_open()) {
++        auto announcement = castaway::world::poll_announcement();
++        const auto ui_announcement = castaway::ui::announcement();
++        if (!ui_announcement.empty()) {
++            if (!announcement.empty()) announcement += ' ';
++            announcement += ui_announcement;
++        }
++        if (!announcement.empty()) castaway::access::speak(announcement, true);
++    }
++    castaway::access::poll();
++#endif
+     show_notice();
+     if (g_menu_redraw) menu_show_again();
+     if (ps2::hitch::on() && ps2::hitch::ms_since(after_events) > ps2::hitch::threshold_ms() / 3)
+@@ -1885,6 +2083,9 @@ bool open_window(bool fullscreen) {
+         ShowWindow(static_cast<HWND>(wm_info.info.win.window), SW_SHOWNORMAL);
+         SetForegroundWindow(static_cast<HWND>(wm_info.info.win.window));
+     }
++#endif
++#ifdef CASTAWAY_ACCESSIBILITY
++    castaway::access::open(g_window);
+ #endif
+     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "linear");
+     SDL_AudioSpec want{}, have{};
+@@ -2050,6 +2251,9 @@ int run_window(const std::function<int()> &emulate) {
+         // Windows marks the window "not responding" and ends the program when it is clicked (ee_live.cpp, while_pumping).
+         ps2::g_options.keep_alive = [] { poll(); };
+         const int result = emulate();
++#ifdef CASTAWAY_ACCESSIBILITY
++        castaway::access::close();
++#endif
+         finish_audio();
+ #ifdef __APPLE__
+         destroy_metal_view();
+@@ -2125,6 +2329,9 @@ int run_window(const std::function<int()> &emulate) {
+         if (idle) g_waits.idle.store(g_waits.idle.load() + WaitLog::ms(t1));
+     }
+     emulation.join();
++#ifdef CASTAWAY_ACCESSIBILITY
++    castaway::access::close();
++#endif
+     ps2::flush_memory_card();
+     finish_audio();
+ #ifdef __APPLE__
+diff --git a/recomp/codegen.cpp b/recomp/codegen.cpp
+index 26942f9..31179c8 100644
+--- a/recomp/codegen.cpp
++++ b/recomp/codegen.cpp
+@@ -246,7 +246,7 @@ private:
+                 flush();
+                 out_ << label(a) << ":\n";
+             }
+-            if (options_.probes.count(a)) line(std::format("probe(c, {});", pc(a)));
++            if (options_.probes.count(a)) line(std::format("probe(c, {}); if (c.pc & kUnwind) return;", pc(a)));
+             const Insn i = at(a);
+             const Flow fl = flow(i.op);
+             if (fl == Flow::None) {
+diff --git a/runtime/include/ps2/generated.hpp b/runtime/include/ps2/generated.hpp
+index ff0489b..6da71b9 100644
+--- a/runtime/include/ps2/generated.hpp
++++ b/runtime/include/ps2/generated.hpp
+@@ -51,6 +51,8 @@ void syscall(Cpu &c, std::uint32_t pc);
+ void breakpoint(Cpu &c, std::uint32_t pc);
+ void trap(Cpu &c, std::uint32_t pc);
+ void stop(Cpu &c, std::uint32_t pc, const char *what);
++using ProbeObserver = void (*)(Cpu &, std::uint32_t pc);
++void set_probe_observer(ProbeObserver observer);
+ void probe(Cpu &c, std::uint32_t pc);
+ 
+ std::uint32_t mfc0(Cpu &c, std::uint32_t reg, std::uint32_t sel);
+diff --git a/runtime/include/ps2/probe_call.hpp b/runtime/include/ps2/probe_call.hpp
+new file mode 100644
+index 0000000..e34a9c2
+--- /dev/null
++++ b/runtime/include/ps2/probe_call.hpp
+@@ -0,0 +1,19 @@
++#pragma once
++
++#include <cstdint>
++#include <optional>
++#include <span>
++
++namespace ps2 {
++
++struct Cpu;
++
++// Run a game function from an instruction probe on the current game thread.
++// The function uses the original ABI and the scheduler can run other game threads
++// while it waits. The caller reserves its own scratch space between the two stacks.
++std::optional<std::uint32_t> call_from_probe(Cpu &cpu, std::uint32_t entry, std::uint32_t stack,
++                                             std::span<const std::uint32_t> arguments);
++bool probe_call_pending();
++bool on_probe_call_thread();
++
++}
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+index 42df9a0..8d46cbc 100644
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -159,6 +159,8 @@ Rendered render_pending(bool surface, const std::function<void(const std::uint32
+ void wait_render_work(int timeout_ms);
+ void wake_render_thread();
+ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
++// Capture the current display on the thread that owns the renderer.
++bool capture_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height);
+ bool parse_press(const std::string &spec, Press &press);
+ bool parse_axis(const std::string &spec, AxisPress &press);
+ bool load_patches(const std::string &path);
+diff --git a/runtime/src/dispatch.cpp b/runtime/src/dispatch.cpp
+index 8d73ea5..2c9ea5e 100644
+--- a/runtime/src/dispatch.cpp
++++ b/runtime/src/dispatch.cpp
+@@ -23,6 +23,7 @@ std::uint32_t g_origin = 0;
+ std::uint32_t g_unit_size = 1;
+ std::set<std::uint32_t> g_misses;
+ std::set<std::string> g_module_misses;
++ProbeObserver g_probe_observer = nullptr;
+ 
+ constexpr std::uint32_t kModuleMagic = 0x32524E53u;
+ // The "xff2" objects of Shadow of the Colossus: same search, the size sits at 0x14
+@@ -309,7 +310,13 @@ void stop(Cpu &c, std::uint32_t pc, const char *what) {
+     c.pc = pc | kUnwind;
+ }
+ 
++void set_probe_observer(ProbeObserver observer) { g_probe_observer = observer; }
++
+ void probe(Cpu &c, std::uint32_t pc) {
++    if (g_probe_observer) {
++        g_probe_observer(c, pc);
++        return;
++    }
+     std::fprintf(stderr, "[probe] 0x%08X a0 %08X a1 %08X a2 %08X a3 %08X ra %08X v0 %08X\n", pc, c.r[4].w[0], c.r[5].w[0], c.r[6].w[0],
+                  c.r[7].w[0], c.r[31].w[0], c.r[2].w[0]);
+ }
+diff --git a/runtime/src/os.cpp b/runtime/src/os.cpp
+index 8858138..fa2b200 100644
+--- a/runtime/src/os.cpp
++++ b/runtime/src/os.cpp
+@@ -36,8 +36,17 @@ std::string system_message(DWORD code) {
+ bool move_replacing(const std::string &from, const std::string &to, std::string *why) {
+ #ifdef _WIN32
+     // MOVEFILE_WRITE_THROUGH: the call returns once the move is on the disk, not just in the system's cache
+-    if (MoveFileExW(path(from).c_str(), path(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+-    if (why) *why = system_message(GetLastError());
++    const auto source = path(from);
++    const auto destination = path(to);
++    DWORD error;
++    for (unsigned attempt = 0; ; ++attempt) {
++        if (MoveFileExW(source.c_str(), destination.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
++        error = GetLastError();
++        if (error != ERROR_SHARING_VIOLATION || attempt == 6) break;
++        // Other processes may briefly open the just-written file without delete sharing.
++        Sleep(40);
++    }
++    if (why) *why = system_message(error);
+     return false;
+ #else
+     std::error_code error;
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+index f2dad45..e2cd512 100644
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -22,6 +22,7 @@
+ #include "ps2/state.hpp"
+ #include "ps2/state_request.hpp"
+ #include "ps2/system.hpp"
++#include "ps2/probe_call.hpp"
+ #include "ps2/video.hpp"
+ 
+ #ifdef __EMSCRIPTEN__
+@@ -111,6 +112,7 @@ std::string g_halt_reason;
+ std::uint64_t g_frames = 0;
+ std::uint64_t g_iop_synced = 0;
+ bool g_state_request = false;
++int g_probe_caller = 0;
+ bool g_file_state_request = false;  // the request is for --save-state, not (only) for a key
+ bool g_resumed = false;
+ std::atomic<int> g_state_operation{0};
+@@ -481,7 +483,8 @@ std::uint64_t scheduled_at(int event) {
+ bool preempt(Cpu &c) {
+     run_due_events();
+     refill(c);
+-    return g_halted || g_state_request || g_state_operation.load(std::memory_order_relaxed) || kernel::must_unwind();
++    const bool state_pending = !g_probe_caller && (g_state_request || g_state_operation.load(std::memory_order_relaxed));
++    return g_halted || state_pending || kernel::must_unwind();
+ }
+ 
+ void halt(const std::string &reason) {
+@@ -493,6 +496,61 @@ void halt(const std::string &reason) {
+ bool halted() { return g_halted; }
+ const std::string &halt_reason() { return g_halt_reason; }
+ 
++bool probe_call_pending() { return g_probe_caller != 0; }
++
++bool on_probe_call_thread() {
++    return g_probe_caller && g_probe_caller == kernel::current_thread() && !kernel::in_handler();
++}
++
++std::optional<std::uint32_t> call_from_probe(Cpu &c, std::uint32_t entry, std::uint32_t stack,
++                                             std::span<const std::uint32_t> arguments) {
++    if (&c != &g_cpu || g_halted || g_probe_caller || kernel::in_handler() ||
++        !kernel::current_thread() || arguments.size() > 8) return {};
++    constexpr std::uint32_t return_from_probe = 0x000ffffcu;
++    const std::uint64_t deadline = now() + 3 * kEeClock;
++    ThreadContext saved;
++    save_context(c, saved);
++    const auto vu0 = c.vu0;
++    const auto base = c.base;
++    g_probe_caller = kernel::current_thread();
++    set32(c.r[29], stack);
++    set32(c.r[31], return_from_probe);
++    for (std::size_t i = 0; i < arguments.size(); ++i) set32(c.r[4 + i], arguments[i]);
++    c.pc = entry;
++
++    std::optional<std::uint32_t> result;
++    while (!g_halted && now() < deadline) {
++        c.pc &= ~kUnwind;
++        if (c.pc == return_from_probe && on_probe_call_thread()) {
++            result = c.r[2].w[0];
++            break;
++        }
++        run_due_events();
++        kernel::service(c);
++        if (g_halted) break;
++        if (c.pc == return_from_probe && on_probe_call_thread()) continue;
++        if (c.pc == kIdle) {
++            idle(c);
++            continue;
++        }
++        if (c.budget <= 0) refill(c);
++        dispatch(c, 0, 0);
++    }
++
++    g_probe_caller = 0;
++    if (!result) {
++        if (!g_halted) halt("the game did not finish a call from an accessibility probe");
++        c.pc |= kUnwind;
++        return {};
++    }
++    load_context(c, saved);
++    c.vu0 = vu0;
++    c.base = base;
++    const bool state_pending = g_state_request || g_state_operation.load(std::memory_order_relaxed);
++    if (c.budget > 0 && (state_pending || kernel::must_unwind())) set_budget(c, 0);
++    return result;
++}
++
+ bool request_state_operation(bool loading, const char *path, void (*complete)(bool, bool)) {
+     std::lock_guard<std::mutex> lock(g_state_mutex);
+     if (g_state_operation.load(std::memory_order_acquire)) return false;
+@@ -1096,6 +1154,7 @@ Rendered render_pending(bool surface, const std::function<void(const std::uint32
+ void wait_render_work(int timeout_ms) { gs::queue::render().wait_for_work(timeout_ms); }
+ void wake_render_thread() { gs::queue::render().wake(); }
+ bool copy_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) { return gs::copy_frame(rgba, width, height); }
++bool capture_frame(std::vector<std::uint32_t> &rgba, std::uint32_t &width, std::uint32_t &height) { return gs::display(rgba, width, height); }
+ 
+ bool parse_press(const std::string &spec, Press &press) {
+     static const char *const kNames[16] = {"select", "l3", "r3", "start", "up", "right", "down", "left",

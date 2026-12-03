@@ -1,0 +1,59 @@
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -139,8 +139,10 @@
+ #ifndef CASTAWAY_ACCESSIBILITY
+ // The diagnostic title shows performance and short notices.
+ std::string g_speed_title = "ps2-native-recomp";
+-#endif
+ std::string g_game_title;  // optional PS2_WINDOW_TITLE, supplied by the launcher
++#else
++std::string_view g_applied_game_title;
++#endif
+ std::string g_notice_text;
+ const char *const kStartNotice = "F1 = menu";  // the title for the first 30 s
+ Uint32 g_notice_until = 0;
+@@ -186,7 +188,13 @@
+ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
+ 
+ void refresh_title() {
+-#ifndef CASTAWAY_ACCESSIBILITY
++#ifdef CASTAWAY_ACCESSIBILITY
++    const auto title = castaway::locale::window_title();
++    if (g_window && title != g_applied_game_title) {
++        SDL_SetWindowTitle(g_window, title.data());
++        g_applied_game_title = title;
++    }
++#else
+     std::string title = g_speed_title;
+     if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
+     if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
+@@ -1774,6 +1782,7 @@
+     if (castaway::world::update_interaction_menu(g_interaction_menu, g_interaction_revision)) {
+         menu_paint();
+     }
++    refresh_title();
+     castaway::access::poll();
+ #endif
+     show_notice();
+@@ -2384,14 +2393,15 @@
+ #ifdef __APPLE__
+     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
+ #endif
++#ifdef CASTAWAY_ACCESSIBILITY
++    // Windows exposes the title as the accessible window name.
++    const auto initial_title = castaway::locale::window_title();
++    g_applied_game_title = initial_title;
++#else
+     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
+-#ifdef CASTAWAY_ACCESSIBILITY
+-    // Windows exposes the title as the accessible window name.
+-    const std::string initial_title = g_game_title.empty() ? "The Sims 2: Castaway" : g_game_title;
+-#else
+     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
+ #endif
+-    g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
++    g_window = SDL_CreateWindow(initial_title.data(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
+     if (!g_window) {
+         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+         return false;

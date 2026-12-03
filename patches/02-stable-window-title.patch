@@ -1,0 +1,107 @@
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -133,8 +133,10 @@
+ int g_look = keymap::kDefaultLook;
+ bool g_look_forced = false;
+ 
+-// The title shows the speed; for a few seconds after F5, F8 or F9 a message is put in front of it.
++#ifndef CASTAWAY_ACCESSIBILITY
++// The diagnostic title shows performance and short notices.
+ std::string g_speed_title = "ps2-native-recomp";
++#endif
+ std::string g_game_title;  // optional PS2_WINDOW_TITLE, supplied by the launcher
+ std::string g_notice_text;
+ const char *const kStartNotice = "F1 = menu";  // the title for the first 30 s
+@@ -177,10 +179,12 @@
+ std::uint64_t g_script_extra = 0;  // the pad script's clock goes on while the menu is open (the game's frames stand still)
+ 
+ void refresh_title() {
++#ifndef CASTAWAY_ACCESSIBILITY
+     std::string title = g_speed_title;
+     if (!g_notice_text.empty()) title = g_notice_text + "   |   " + title;
+     if (!g_game_title.empty()) title = g_game_title + "   |   " + title;
+     SDL_SetWindowTitle(g_window, title.c_str());
++#endif
+ }
+ 
+ bool create_renderer() {
+@@ -1699,6 +1703,7 @@
+ #endif
+ }
+ 
++#ifndef CASTAWAY_ACCESSIBILITY
+ double resident_mb() {
+ #ifdef _WIN32
+     PROCESS_MEMORY_COUNTERS counters{};
+@@ -1718,16 +1723,18 @@
+     return static_cast<double>(resident) * static_cast<double>(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0);
+ #endif
+ }
+-
+-void show_speed() {
+-    static std::uint64_t start = 0, frames = 0;
+-    static double cpu_start = 0.0, gpu_start = 0.0;
+-    const std::uint64_t now = SDL_GetPerformanceCounter();
++#endif
++
++void update_window_status() {
+     const int cur_scale = static_cast<int>(ps2::video_scale());
+     if (cur_scale != g_scale_now) {
+         g_scale_now = g_scale_next = g_keys.scale = cur_scale;
+         rewrite_keys_file([cur_scale](const std::string &t) { return keymap::with_scale(t, cur_scale); }, "resolution");
+     }
++#ifndef CASTAWAY_ACCESSIBILITY
++    static std::uint64_t start = 0, frames = 0;
++    static double cpu_start = 0.0, gpu_start = 0.0;
++    const std::uint64_t now = SDL_GetPerformanceCounter();
+     if (!start) {
+         start = now;
+         cpu_start = process_cpu_seconds();
+@@ -1749,6 +1756,7 @@
+     frames = 0;
+     cpu_start = cpu;
+     gpu_start = gpu;
++#endif
+ }
+ 
+ // PS2_PRESENT_LOG=1: once a second, how long the emulation thread waited per frame for the window thread (post_present: the
+@@ -1807,7 +1815,7 @@
+ FrameLog g_frame_log;
+ 
+ void on_vblank() {
+-    show_speed();
++    update_window_status();
+     poll();
+     present();
+     pace();
+@@ -2068,7 +2076,12 @@
+     if (!std::getenv("PS2_SDL_RENDERER")) flags |= SDL_WINDOW_METAL;
+ #endif
+     g_game_title = ps2::os::env("PS2_WINDOW_TITLE");
++#ifdef CASTAWAY_ACCESSIBILITY
++    // Windows exposes the title as the accessible window name.
++    const std::string initial_title = g_game_title.empty() ? "The Sims 2: Castaway" : g_game_title;
++#else
+     const std::string initial_title = g_game_title.empty() ? g_speed_title : g_game_title + "   |   " + g_speed_title;
++#endif
+     g_window = SDL_CreateWindow(initial_title.c_str(), SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, ps2::g_options.widescreen ? 1280 : 960, 720, flags);
+     if (!g_window) {
+         std::fprintf(stderr, "SDL: %s\n", SDL_GetError());
+@@ -2312,14 +2325,14 @@
+         }
+         window_stage("drawing the pictures of the emulation (render_pending)");
+         if (!g_waits.on) {
+-            if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, show_speed, 8.0) == ps2::Rendered::idle) {
++            if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, update_window_status, 8.0) == ps2::Rendered::idle) {
+                 window_stage("waiting for the emulation to post work (wait_render_work)");
+                 ps2::wait_render_work(4);
+             }
+             continue;
+         }
+         const auto t0 = WaitLog::Clock::now();
+-        const bool idle = ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, show_speed, 8.0) == ps2::Rendered::idle;
++        const bool idle = ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, update_window_status, 8.0) == ps2::Rendered::idle;
+         const auto t1 = WaitLog::Clock::now();
+         if (idle) {
+             window_stage("waiting for the emulation to post work (wait_render_work)");

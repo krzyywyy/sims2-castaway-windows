@@ -1,0 +1,10 @@
+359660 range
+359725 select Obiekty. Rzeźba.
+360130 relocate
+360170 trace-position
+360230 raw 238 128 60
+360340 raw 128 18 60
+360450 raw 18 128 60
+360555 select Przejścia.|Kryształowa Wyspa
+360730 walk
+361270 interact

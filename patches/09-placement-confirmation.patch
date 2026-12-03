@@ -1,0 +1,26 @@
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -924,6 +924,12 @@
+         (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
+     if (port == 0) castaway::ui::sample_start_button(castaway_input && (pressed & kStart) != 0);
+     if (port == 0 && castaway_input) {
++        static bool blocked_confirmation = false;
++        if (!(pressed & kCross)) blocked_confirmation = false;
++        else if (blocked_confirmation || castaway::ui::reject_placement_confirmation()) {
++            blocked_confirmation = true;
++            pressed &= ~kCross;
++        }
+         castaway::world::steer_pad(lx, ly, (pressed & (kStart | kCircle | kCross | kTriangle | kSelect)) != 0);
+     }
+     if (port == 0) {
+@@ -1697,7 +1703,8 @@
+                     if ((button == kUp || button == kDown) && castaway::ui::step_main_menu(button == kUp ? -1 : 1, repeat))
+                         continue;
+                     if ((button == kLeft || button == kRight) && castaway::ui::step_main_menu(0, repeat)) continue;
+-                    if (button == kCross && (repeat || castaway::ui::defer_main_menu_confirm(button))) continue;
++                    if (button == kCross && (repeat || castaway::ui::reject_placement_confirmation() ||
++                                             castaway::ui::defer_main_menu_confirm(button))) continue;
+                     ps2::queue_pad_tap(button, repeat);
+                     continue;
+                 }

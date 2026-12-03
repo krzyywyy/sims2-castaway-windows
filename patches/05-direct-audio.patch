@@ -1,0 +1,1014 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -656,9 +656,12 @@
+             target_sources(ps2run PRIVATE
+                 "${CASTAWAY_ACCESSIBILITY_DIR}/accessibility.cpp"
+                 "${CASTAWAY_ACCESSIBILITY_DIR}/ui.cpp"
+-                "${CASTAWAY_ACCESSIBILITY_DIR}/world.cpp")
+-            target_include_directories(ps2run PRIVATE "${CASTAWAY_ACCESSIBILITY_DIR}" "${CASTAWAY_PRISM_INCLUDE}")
+-            target_link_libraries(ps2run PRIVATE "${CASTAWAY_PRISM_LIBRARY}")
++                "${CASTAWAY_ACCESSIBILITY_DIR}/world.cpp"
++                "${CASTAWAY_ACCESSIBILITY_DIR}/locale.cpp"
++                "${CASTAWAY_ACCESSIBILITY_DIR}/pc_display.cpp"
++                "${CASTAWAY_ACCESSIBILITY_DIR}/pc_keycaps.cpp")
++            target_include_directories(ps2run PRIVATE "${CASTAWAY_ACCESSIBILITY_DIR}" "${CASTAWAY_PRISM_INCLUDE}" "${PS2_GENERATED}")
++            target_link_libraries(ps2run PRIVATE "${CASTAWAY_PRISM_LIBRARY}" gdi32)
+             target_compile_definitions(ps2run PRIVATE CASTAWAY_ACCESSIBILITY)
+         endif()
+         if(WIN32 AND PS2_WIN_STATIC AND TARGET SDL2::SDL2-static)
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -1,4 +1,9 @@
+ #include "keymap.hpp"
++
++#ifdef CASTAWAY_ACCESSIBILITY
++#include "locale.hpp"
++using castaway::locale::tr;
++#endif
+ 
+ #include "ps2/pace.hpp"
+ 
+@@ -121,8 +126,14 @@
+ const char *action_name(int action) { return kInfo[action].name; }
+ 
+ const char *look_name(int look) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    static const char *const names[kLookCount] = {"Wyraźny", "Wyraźny z wygładzaniem", "Miękki", "Miękki z wygładzaniem",
++                                                "Ostry", "Ostry z wygładzaniem"};
++    return tr(names[look < 0 || look >= kLookCount ? 0 : look]);
++#else
+     static const char *const names[kLookCount] = {"Crisp", "Crisp + smooth edges", "Soft", "Soft + smooth edges", "Sharp", "Sharp + smooth edges"};
+     return names[look < 0 || look >= kLookCount ? 0 : look];
++#endif
+ }
+ 
+ const char *look_word(int look) {
+@@ -428,15 +439,20 @@
+ 
+ std::string card_text(const Config &c) {
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    std::string t =
+-        "Sterowanie w Bezludnej wyspie\n\n"
+-        "Escape otwiera pauzę lub wraca. E uruchamia czynność ze skanera.\n"
+-        "Page Up i Page Down wybierają cel. Ctrl z nimi zmienia kategorię.\n"
+-        "Home prowadzi do celu. End blokuje kamerę. Delete przenosi w zasięg.\n"
+-        "Tab i Shift z Tab przełączają zakładki wyposażenia, mapy i zbiorów.\n"
+-        "F3 zmienia zasięg skanera. F4 odczytuje stan Sima.\n"
+-        "F5 i F8 to szybki zapis i wczytanie. F6 i F7 to odczyt ekranu i powtórzenie.\n"
+-        "Shift z F1 podaje skróty bieżącego ekranu.\n\n";
++    std::string t = tr("Sterowanie w grze");
++    t += "\n\n";
++    for (const auto *line : {
++            tr("Escape otwiera pauzę lub wraca. E uruchamia czynność ze skanera."),
++            tr("Page Up i Page Down wybierają cel. Ctrl z nimi zmienia kategorię."),
++            tr("Home prowadzi do celu. End blokuje kamerę. Delete przenosi w zasięg."),
++            tr("Tab i Shift z Tab przełączają zakładki wyposażenia, mapy i zbiorów."),
++            tr("F3 zmienia zasięg skanera. F4 odczytuje stan Sima."),
++            tr("F5 i F8 to szybki zapis i wczytanie. F6 i F7 to odczyt ekranu i powtórzenie."),
++            tr("Shift z F1 podaje skróty bieżącego ekranu.")}) {
++        t += line;
++        t += '\n';
++    }
++    t += '\n';
+     for (int action = DpadUp; action <= Start; ++action) {
+         if (!c.inputs[action].empty()) t += std::string(action_label(action)) + " — " + keys_text(c, action) + "\n";
+     }
+@@ -482,35 +498,42 @@
+         "Poprzednia zakładka", "Następna zakładka lub szybszy czas", "Poprzedni Sim", "Następny Sim",
+         "Dodatkowa akcja ruchu", "Dodatkowa akcja kamery", "Pauza", "Dodatkowa akcja menu",
+         "Ruch łączony", "Skrót pomocniczy"};
++    return action >= 0 && action < kChangeableCount ? tr(labels[action]) : action_name(action);
+ #else
+     static const char *const labels[kChangeableCount] = {
+         "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
+         "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right", "Cross", "Circle", "Square", "Triangle",
+         "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Roll", "Rage (L3 + R3)"};
+-#endif
+     return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
+-}
+-
+-std::string keys_text(const Config &config, int action) { return list(config, action); }
++#endif
++}
++
++std::string keys_text(const Config &config, int action) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    return config.inputs[action].empty() ? tr("Brak klawisza") : list(config, action);
++#else
++    return list(config, action);
++#endif
++}
+ 
+ #ifdef CASTAWAY_ACCESSIBILITY
+ std::string spoken_key(const Config &config, int action) {
+-    if (config.inputs[action].empty()) return "nieprzypisany klawisz";
++    if (config.inputs[action].empty()) return tr("nieprzypisany klawisz");
+     const int input = config.inputs[action].front();
+     switch (input) {
+-    case SDL_SCANCODE_KP_ENTER: return "Enter numeryczny";
+-    case SDL_SCANCODE_SPACE: return "Spacja";
+-    case SDL_SCANCODE_UP: return "strzałka w górę";
+-    case SDL_SCANCODE_DOWN: return "strzałka w dół";
+-    case SDL_SCANCODE_LEFT: return "strzałka w lewo";
+-    case SDL_SCANCODE_RIGHT: return "strzałka w prawo";
+-    case SDL_SCANCODE_LEFTBRACKET: return "lewy nawias kwadratowy";
+-    case SDL_SCANCODE_RIGHTBRACKET: return "prawy nawias kwadratowy";
+-    case SDL_SCANCODE_LSHIFT: return "lewy Shift";
+-    case SDL_SCANCODE_RSHIFT: return "prawy Shift";
+-    case kMouseLeft: return "lewy przycisk myszy";
+-    case kMouseRight: return "prawy przycisk myszy";
+-    case kMouseMiddle: return "środkowy przycisk myszy";
++    case SDL_SCANCODE_KP_ENTER: return tr("Enter numeryczny");
++    case SDL_SCANCODE_SPACE: return tr("Spacja");
++    case SDL_SCANCODE_UP: return tr("strzałka w górę");
++    case SDL_SCANCODE_DOWN: return tr("strzałka w dół");
++    case SDL_SCANCODE_LEFT: return tr("strzałka w lewo");
++    case SDL_SCANCODE_RIGHT: return tr("strzałka w prawo");
++    case SDL_SCANCODE_LEFTBRACKET: return tr("lewy nawias kwadratowy");
++    case SDL_SCANCODE_RIGHTBRACKET: return tr("prawy nawias kwadratowy");
++    case SDL_SCANCODE_LSHIFT: return tr("lewy Shift");
++    case SDL_SCANCODE_RSHIFT: return tr("prawy Shift");
++    case kMouseLeft: return tr("lewy przycisk myszy");
++    case kMouseRight: return tr("prawy przycisk myszy");
++    case kMouseMiddle: return tr("środkowy przycisk myszy");
+     default:
+         if (input > 0 && input < kScancodes) {
+             const auto *label = SDL_GetKeyName(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(input)));
+@@ -545,12 +568,20 @@
+     changed.clear();
+     if (action < 0 || action >= kChangeableCount) return false;
+     if (is_reserved(input)) {
++#ifdef CASTAWAY_ACCESSIBILITY
++        message = input_name(input) + ". " + tr("Klawisz jest zarezerwowany. Wybierz inny.");
++#else
+         message = input_name(input) + " belongs to the program. Press another key.";
++#endif
+         return false;
+     }
+     const std::vector<int> old = config.inputs[action];
+     if (old.size() == 1 && old[0] == input) {
++#ifdef CASTAWAY_ACCESSIBILITY
++        message = std::string(action_label(action)) + ". " + input_name(input) + ". " + tr("Przypisanie jest już aktywne.");
++#else
+         message = std::string(action_label(action)) + " already has " + input_name(input) + ".";
++#endif
+         return true;
+     }
+     // what moves to the other button: the keys this line had (without the one it takes)
+@@ -572,9 +603,18 @@
+         std::string what;
+         for (int k : moved)
+             if (std::find(keys.begin(), keys.end(), k) != keys.end()) what += (what.empty() ? "" : ", ") + input_name(k);
++#ifdef CASTAWAY_ACCESSIBILITY
++        swapped += std::string(" ") + action_label(other) + ". " +
++            (what.empty() ? std::string(tr("Brak klawisza")) : what) + ".";
++#else
+         swapped += std::string(" ") + action_label(other) + (what.empty() ? " lost it." : " got " + what + ".");
+-    }
++#endif
++    }
++#ifdef CASTAWAY_ACCESSIBILITY
++    message = std::string(tr("Zmieniono klawisz.")) + " " + action_label(action) + ". " + input_name(input) + "." + swapped;
++#else
+     message = std::string(action_label(action)) + " now has " + input_name(input) + "." + swapped;
++#endif
+     return true;
+ }
+ 
+diff --git a/host/main.cpp b/host/main.cpp
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -15,6 +15,7 @@
+ #include "profile.hpp"
+ #endif
+ #ifdef CASTAWAY_ACCESSIBILITY
++#include "pc_display.hpp"
+ #include "world.hpp"
+ #endif
+ 
+@@ -188,6 +189,7 @@
+     ps2::os::set_env("PS2_WINDOW_TITLE", "The Sims 2: Bezludna Wyspa");
+     ps2::os::set_env("PS2_EE_LIVE", "0");
+     ps2::os::set_env("PS2_VU_LIVE", "0");
++    ps2::os::set_env("PS2_AUDIO_STRETCH", "0");
+     std::vector<std::string> defaults{
+         arguments.front(), "--disc", ps2::os::utf8(data), "--game-dir", ps2::os::utf8(saves),
+         "--memcard", ps2::os::utf8(saves / "zapis.dat"), "--quick-dir", ps2::os::utf8(saves),
+@@ -880,6 +882,9 @@
+             std::fprintf(stderr, "[elf] %s\n", why.c_str());
+             return 1;
+         }
++#ifdef CASTAWAY_ACCESSIBILITY
++        castaway::display::prepare_keycaps();
++#endif
+         args[0] = program;
+         // A location anchor for caches/reports; this path is never opened for disc boot.
+         std::string name = program;
+diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -1,10 +1,25 @@
+ #include "quickmenu.hpp"
++
++#ifdef CASTAWAY_ACCESSIBILITY
++#include "locale.hpp"
++#include "pc_display.hpp"
++#endif
+ 
+ #include <algorithm>
+ #include <cstring>
+ 
+ namespace quickmenu {
+ namespace {
++
++#ifdef CASTAWAY_ACCESSIBILITY
++using castaway::locale::tr;
++using castaway::display::columns;
++std::string fit_text(std::string_view text, std::size_t width) { return castaway::display::fit(text, width); }
++#else
++std::size_t columns(std::string_view text) { return text.size(); }
++std::string fit_text(std::string_view text, std::size_t width) {
++    return text.size() <= width ? std::string(text) : std::string(text.substr(0, width - 3)) + "...";
++}
+ 
+ // The font: 5 x 8 pixels per letter, printable ASCII (32 to 126), drawn for this project (no font file, no licence to carry). One letter a
+ // line, its 8 rows from the top separated by spaces, '#' a lit pixel. Capitals and digits use rows 0 to 6; row 7 is for the tails of
+@@ -107,6 +122,8 @@
+     "..... ..... .#... #.#.# ...#. ..... ..... .....",  // ~
+ };
+ 
++#endif
++
+ constexpr int kEntries = 10;
+ constexpr Command kCommands[kEntries] = {Command::resume,   Command::save,       Command::load, Command::look,        Command::scale,
+                                          Command::sharp_2d, Command::fullscreen, Command::keys, Command::change_keys, Command::quit};
+@@ -130,6 +147,9 @@
+     }
+     // one letter is 5 x 8 pixels of the font, each `s` x `s` screen pixels; a letter is 6 font pixels wide with its gap
+     void text(int x, int y, int s, const std::string &line, std::uint32_t color) {
++#ifdef CASTAWAY_ACCESSIBILITY
++        castaway::display::draw_text(p.rgba.data(), p.width, p.height, x, y, 6 * s, 9 * s, line, color);
++#else
+         for (unsigned char c : line) {
+             const char *glyph = kFont[(c >= 32 && c <= 126 ? c : '?') - 32];
+             for (int row = 0; row < 8; ++row)
+@@ -137,10 +157,32 @@
+                     if (glyph[row * 6 + col] == '#') fill(x + col * s, y + row * s, s, s, color);
+             x += 6 * s;
+         }
++#endif
+     }
+ };
+ 
+ std::string entry_text(int i, const Values &v, bool quit_armed) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    switch (kCommands[i]) {
++    case Command::resume: return tr("Wznów grę");
++    case Command::save: return tr("Szybki zapis");
++    case Command::load: return tr("Szybkie wczytanie");
++    case Command::look: return std::string(tr("Filtr obrazu")) + "  < " + v.look + " >";
++    case Command::scale:
++        return std::string(tr("Rozdzielczość")) + "  < " + std::to_string(v.scale_next) + "x >";
++    case Command::sharp_2d: {
++        static constexpr const char *labels[]{"Miękkie", "Ostre", "Najostrzejsze"};
++        const auto quality = tr(labels[std::clamp(v.sharp_next, 0, 2)]);
++        return std::string(tr("Tekst i menu")) + "  < " + quality + " >" +
++            (v.sharp_next != v.sharp_now ? tr(" przy następnym uruchomieniu") : "");
++    }
++    case Command::fullscreen: return v.fullscreen ? tr("Włączony pełny ekran") : tr("Wyłączony pełny ekran");
++    case Command::keys: return tr("Pokaż sterowanie");
++    case Command::change_keys: return tr("Zmień klawisze");
++    case Command::quit: return quit_armed ? tr("Naciśnij Enter ponownie, aby zakończyć.") : tr("Zakończ grę");
++    default: return "";
++    }
++#else
+     switch (kCommands[i]) {
+     case Command::resume: return "Resume";
+     case Command::save: return "Quick save";
+@@ -162,6 +204,7 @@
+     case Command::quit: return quit_armed ? "Really quit?  Enter / Cross again" : "Quit the game";
+     default: return "";
+     }
++#endif
+ }
+ 
+ }  // namespace
+@@ -262,13 +305,19 @@
+ }
+ 
+ void Menu::draw_keys(int window_width, int window_height, const Values &values, Picture &out) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    const std::string kTitleText = tr("Zmień klawisze"), kHint = tr("Enter zmienia klawisz. Escape wraca."),
++                      kFixed = tr("Skróty gry opisuje Shift z F1."),
++                      kCapture = tr("Naciśnij nowy klawisz. Escape anuluje.");
++#else
+     static const std::string kTitleText = "Change keys - the game waits", kHint = "Enter / click: change a key     Esc / Circle: back",
+                              kFixed = "Not usable: F1 F2 F5 F8 F9 F11 (the program's)", kCapture = "Press a key or mouse button... (Esc: cancel)";
++#endif
+     key_rows_ = static_cast<int>(values.key_rows.size());
+     fit();
+     const int n = key_rows_, shown = std::min(n, kVisibleRows);
+     keys_shown_ = shown;
+-    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 18, keys_chars = 30;
++    const int pad = 8, bar_h = 12, bar_pad = 5, label_chars = 31, keys_chars = 25;
+     const int units_w = 2 * pad + 2 * bar_pad + kKeysPageChars * 6;
+     const int units_h = pad + 8 + 12 + shown * bar_h + 3 + 2 * bar_h + 11 + 12 + 12 + 8 + pad;
+     const int s = std::clamp(std::min(window_height * 4 / 5 / units_h, window_width * 23 / 25 / units_w), 1, 6);
+@@ -283,13 +332,12 @@
+     c.fill(0, out.height - frame, out.width, frame, kFrame);
+     c.fill(0, 0, frame, out.height, kFrame);
+     c.fill(out.width - frame, 0, frame, out.height, kFrame);
+-    const auto fit_text = [](const std::string &t, std::size_t max) { return t.size() <= max ? t : t.substr(0, max - 3) + "..."; };
+     const int text_x = (pad + bar_pad) * s, inner_w = out.width - 2 * pad * s;
+     int y = pad * s;
+     c.text(text_x, y, s, kTitleText, kTitle);
+     if (n > shown) {
+-        const std::string where = std::to_string(top_ + 1) + "-" + std::to_string(top_ + shown) + " of " + std::to_string(n);
+-        c.text(out.width - text_x - static_cast<int>(where.size()) * 6 * s + s, y, s, where, kDim);
++        const std::string where = std::to_string(top_ + 1) + "-" + std::to_string(top_ + shown) + " / " + std::to_string(n);
++        c.text(out.width - text_x - static_cast<int>(columns(where)) * 6 * s + s, y, s, where, kDim);
+     }
+     y += 8 * s + 6 * s;
+     c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
+@@ -302,7 +350,7 @@
+         const bool lit = index == selected_;
+         if (lit) c.fill(pad * s, y, inner_w, bar_h * s, kBar);
+         const std::uint32_t color = lit ? kBarText : kText;
+-        c.text(text_x, y + 2 * s, s, left, color);
++        c.text(text_x, y + 2 * s, s, right.empty() ? fit_text(left, kKeysPageChars) : fit_text(left, label_chars), color);
+         if (!right.empty()) c.text(text_x + (label_chars + 1) * 6 * s, y + 2 * s, s, fit_text(right, keys_chars), color);
+         y += bar_h * s;
+     };
+@@ -314,8 +362,13 @@
+     }
+     y += 3 * s;
+     footer_y_ = out.y + y;
++#ifdef CASTAWAY_ACCESSIBILITY
++    line(n, defaults_armed_ ? tr("Potwierdź przywrócenie domyślnych klawiszy.") : tr("Przywróć domyślne klawisze"), "");
++    line(n + 1, tr("Wróć"), "");
++#else
+     line(n, defaults_armed_ ? "Really put back the default keys?  Enter / Cross again" : "Put back the default keys", "");
+     line(n + 1, "Back", "");
++#endif
+     y += 5 * s;
+     c.fill(pad * s, y, inner_w, std::max(1, s / 2), kFrame);
+     y += 6 * s;
+@@ -327,22 +380,23 @@
+ }
+ 
+ std::string Menu::focused_text(const Values &values) const {
++#ifdef CASTAWAY_ACCESSIBILITY
+     if (page_ == Page::main) {
+-        switch (kCommands[selected_]) {
+-        case Command::resume: return "Wznów grę. F1.";
+-        case Command::save: return "Szybki zapis. F5.";
+-        case Command::load: return "Szybkie wczytanie. F8.";
+-        case Command::fullscreen: return values.fullscreen ? "Pełny ekran włączony. F11." : "Pełny ekran wyłączony. F11.";
+-        case Command::keys: return "Pokaż sterowanie.";
+-        case Command::change_keys: return "Zmień klawisze.";
+-        case Command::quit: return quit_armed_ ? "Naciśnij Enter ponownie, aby zakończyć." : "Zakończ grę.";
+-        default: return entry_text(selected_, values, quit_armed_);
+-        }
++        auto text = entry_text(selected_, values, quit_armed_);
++        if (*kKeys[selected_]) text += std::string(". ") + kKeys[selected_] + ".";
++        return text;
+     }
+     const int n = static_cast<int>(values.key_rows.size());
+-    if (selected_ == n) return defaults_armed_ ? "Potwierdź przywrócenie domyślnych klawiszy." : "Przywróć domyślne klawisze.";
+-    if (selected_ > n) return "Wróć.";
+-    if (capturing_) return "Naciśnij nowy klawisz. Escape anuluje.";
++    if (selected_ == n) return defaults_armed_ ? tr("Potwierdź przywrócenie domyślnych klawiszy.") : tr("Przywróć domyślne klawisze");
++    if (selected_ > n) return tr("Wróć");
++    if (capturing_) return tr("Naciśnij nowy klawisz. Escape anuluje.");
++#else
++    if (page_ == Page::main) return entry_text(selected_, values, quit_armed_);
++    const int n = static_cast<int>(values.key_rows.size());
++    if (selected_ == n) return "Restore the default keys";
++    if (selected_ > n) return "Back";
++    if (capturing_) return "Press a new key. Escape cancels.";
++#endif
+     const auto &row = values.key_rows[selected_];
+     return row.label + ". " + row.keys + ". " + values.key_note;
+ }
+@@ -353,15 +407,15 @@
+         return;
+     }
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    static const std::string kTitleText = "Menu gry", kHint = "Enter potwierdza     Escape wraca";
++    const std::string kTitleText = tr("Menu gry"), kHint = tr("Enter potwierdza. Escape wraca.");
+ #else
+     static const std::string kTitleText = "Quick menu - the game waits", kHint = "Enter / Cross: OK     F1 / Esc / Circle: back";
+ #endif
+     std::string lines[kEntries];
+-    std::size_t chars = std::max(kTitleText.size(), kHint.size());
++    std::size_t chars = std::max(columns(kTitleText), columns(kHint));
+     for (int i = 0; i < kEntries; ++i) {
+         lines[i] = entry_text(i, values, quit_armed_);
+-        chars = std::max(chars, lines[i].size() + 5);  // room for the dim key at the right end
++        chars = std::max(chars, columns(lines[i]) + 5);  // room for the dim key at the right end
+     }
+     // everything in font pixels first; one font pixel is `s` window pixels, as big as fits in about 80 % of the window
+     const int pad = 8, bar_h = 14, bar_pad = 5;
+@@ -404,7 +458,7 @@
+ 
+ void Menu::draw_note(int window_width, int window_height, const std::string &text, Picture &out) {
+     const int pad = 5;
+-    const int units_w = 2 * pad + static_cast<int>(text.size()) * 6, units_h = 2 * pad + 8;
++    const int units_w = 2 * pad + static_cast<int>(columns(text)) * 6, units_h = 2 * pad + 11;
+     const int s = std::clamp(std::min(window_height / 240, window_width * 9 / 10 / units_w), 1, 6);
+     out.width = units_w * s;
+     out.height = units_h * s;
+diff --git a/host/stretch.cpp b/host/stretch.cpp
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -259,6 +259,7 @@
+ }
+ 
+ void SoundPipe::frame(double now) {
++    if (!config_.stretch) return;
+     const double dt = pace_frame_time_ < 0.0 ? 0.0 : std::max(0.0, now - pace_frame_time_);
+     pace_frame_time_ = now;
+     // Keep room to replenish audio while playback is stretched. Once tempo
+@@ -320,30 +321,30 @@
+ }
+ 
+ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t)) {
++    const bool buffered = config_.stretch || config_.rebuffer;
+     device_block_ms_.store(frames * 1000.0 / kRate, std::memory_order_relaxed);
+     if (flush_.exchange(false, std::memory_order_relaxed)) {
+         stretcher_.flush();
+-        if (config_.stretch && playing_) {
++        if (buffered) {
+             starved_ = true;
+-            fade_in_ = true;
++            fade_in_ = playing_;
+         }
+     }
+     const double waiting_ms = stretcher_.waiting() / (kRate / 1000.0);
+     const double dt = last_render_ >= 0.0 ? std::max(0.0, now - last_render_) : 0.0;
+     last_render_ = now;
+-    level_ms_ = level_ms_ < 0.0 ? waiting_ms : level_ms_ + (waiting_ms - level_ms_) * (1.0 - std::exp(-dt / kLevelTau));
++    if (config_.stretch)
++        level_ms_ = level_ms_ < 0.0 ? waiting_ms : level_ms_ + (waiting_ms - level_ms_) * (1.0 - std::exp(-dt / kLevelTau));
+ 
+     std::size_t made = 0;
+     double tempo = 1.0;
+     bool capped = false;
+-    if (!config_.stretch) {
+-        made = stretcher_.pull(out, frames, 1.0);
+-    } else {
+-        if (starved_ && waiting_ms >= config_.restart_ms) {
+-            starved_ = false;
+-            if (playing_) fade_in_ = true;
+-        }
+-        if (!starved_) {
++    if (buffered && starved_ && waiting_ms >= std::max(config_.restart_ms, frames * 1000.0 / kRate)) {
++        starved_ = false;
++        fade_in_ = playing_;
++    }
++    if (!buffered || !starved_) {
++        if (config_.stretch) {
+             const double before = tempo_.load(std::memory_order_relaxed);
+             tempo = choose_tempo(now, waiting_ms);
+             if (tempo > before && stretcher_.stretching()) {
+@@ -357,11 +358,11 @@
+             }
+             if (tempo > kEnter) tempo = 1.0;
+             capped = tempo <= 1.0 / config_.max_ratio + 1e-9;
+-            made = stretcher_.pull(out, frames, tempo);
+-            if (made < frames) {
+-                if (made > 0) fade(out, made, false);
+-                starved_ = true;
+-            }
++        }
++        made = stretcher_.pull(out, frames, tempo);
++        if (buffered && made < frames) {
++            if (made > 0) fade(out, made, false);
++            starved_ = true;
+         }
+     }
+     if (made > 0 && fade_in_) {
+@@ -369,7 +370,7 @@
+         fade_in_ = false;
+     }
+     if (made < frames) std::memset(out + made * 2, 0, (frames - made) * 4);
+-    if (config_.stretch) {
++    if (buffered) {
+         if (made == 0 && last_live_) {  // the sound just stopped (it ran dry or was cleared): let the last sample die away instead of a step to zero
+             for (std::size_t i = 0; i < std::min(frames, kFade); ++i)
+                 for (int ch = 0; ch < 2; ++ch) out[i * 2 + ch] = static_cast<std::int16_t>(std::lrintf(static_cast<float>(last_[ch]) * (1.0f - (static_cast<float>(i) + 1.0f) / kFade)));
+@@ -381,8 +382,8 @@
+         }
+     }
+     // "ran dry": a piece of sound that ended because there was no more (inside this block, or exactly at the end of the one before)
+-    std::uint64_t dry = 0;
+-    if (playing_ && ((made > 0 && made < frames) || (made == 0 && prev_complete_))) dry = 1;
++    if (playing_ && ((made > 0 && made < frames) || (made == 0 && prev_complete_)))
++        underruns_.fetch_add(1, std::memory_order_relaxed);
+     prev_complete_ = made == frames;
+     const bool began = made > 0 && !playing_;
+     if (began) {
+@@ -398,7 +399,6 @@
+     std::lock_guard<std::mutex> lock(stats_mutex_);
+     stats_.played += made;
+     if (playing_) stats_.silence += frames - made;
+-    stats_.dry += dry;
+     if (stretcher_.stretching() && made > 0) stats_.stretched += made;
+     if (capped && made > 0) stats_.at_cap += made;
+     if (made > 0) stats_.slowest = std::min(stats_.slowest, tempo);
+@@ -410,6 +410,7 @@
+ PipeStats SoundPipe::stats() const {
+     std::lock_guard<std::mutex> lock(stats_mutex_);
+     PipeStats copy = stats_;
++    copy.dry = underruns();
+     copy.pushed = stretcher_.head();
+     copy.dropped = dropped_;
+     return copy;
+diff --git a/host/stretch.hpp b/host/stretch.hpp
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -67,6 +67,7 @@
+ 
+ struct PipeConfig {
+     bool stretch = true;          // false: the sound passes as it is and the device plays silence where it ran short (the old way)
++    bool rebuffer = false;        // also prefill and fade around gaps in direct playback
+     double max_ratio = 5.0;       // slowest tempo is 1 / max_ratio; below it the queue runs dry like without stretching
+     double target_ms = 60.0;      // the amount of waiting sound (game time) the controller steers to
+     double pace_ms = 80.0;        // the emulation waits while more than this is waiting
+@@ -114,6 +115,7 @@
+     bool full() const { return queued_ms() > pace_limit_ms_; }
+     // The tempo now: 1 plays as made, 0.5 twice as slow.
+     double tempo() const { return tempo_.load(std::memory_order_relaxed); }
++    std::uint64_t underruns() const { return underruns_.load(std::memory_order_relaxed); }
+     // Drop what is waiting (a state was loaded); the device thread does it before its next block.
+     void flush() { flush_.store(true, std::memory_order_relaxed); }
+ 
+@@ -137,6 +139,7 @@
+     PipeConfig config_;
+     Stretcher stretcher_;
+     std::atomic<bool> flush_{false};
++    std::atomic<std::uint64_t> underruns_{0};
+     std::atomic<double> position_{0.0}, tempo_{1.0}, last_push_{-1.0};
+     std::atomic<double> device_block_ms_{0.0};  // callback granularity, for recovery headroom
+     std::atomic<double> rate_{1.0}, frame_gap_{0.0};  // from the emulation thread: speed of the game, longest recent frame (seconds)
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -6,8 +6,11 @@
+ 
+ #ifdef CASTAWAY_ACCESSIBILITY
+ #include "accessibility.hpp"
++#include "locale.hpp"
++#include "pc_display.hpp"
+ #include "ui.hpp"
+ #include "world.hpp"
++using castaway::locale::tr;
+ #endif
+ 
+ #ifdef _WIN32
+@@ -512,22 +515,42 @@
+ }
+ 
+ #ifdef CASTAWAY_ACCESSIBILITY
++const char *g_key_language = nullptr;
++
+ void update_castaway_key_labels() {
+     using namespace keymap;
++    using castaway::locale::tr;
++    g_key_language = castaway::locale::language();
+     const auto label = [](Action action) { return spoken_key(g_keys, action); };
++    const auto key = [](Action action) {
++        const auto &bindings = g_keys.inputs[action];
++        return bindings.empty() ? std::string{} : input_name(bindings.front());
++    };
+     const auto directions = [&](Action up, Action left, Action down, Action right) {
+-        return label(up) + ", " + label(left) + ", " + label(down) + " i " + label(right);
++        return label(up) + ", " + label(left) + ", " + label(down) + tr(" i ") + label(right);
+     };
+-    const auto menu = directions(DpadUp, DpadLeft, DpadDown, DpadRight);
+-    castaway::ui::set_key_labels({
+-        {label(Cross), label(Triangle), label(Select),
+-         menu == "strzałka w górę, strzałka w lewo, strzałka w dół i strzałka w prawo" ? "strzałek" : "klawiszy " + menu,
+-         "klawiszy " + directions(RightUp, RightLeft, RightDown, RightRight), "Escape", label(Square), label(Circle),
+-         "", "", "", label(L1), label(R1), "", "", ""},
+-        directions(LeftUp, LeftLeft, LeftDown, LeftRight),
+-        label(DpadLeft) + " i " + label(DpadRight),
+-        label(DpadUp) + " i " + label(DpadDown),
+-    });
++    const auto four = [&](Action up, Action left, Action down, Action right) {
++        return key(up) + "/" + key(left) + "/" + key(down) + "/" + key(right);
++    };
++    const auto arrows = four(DpadUp, DpadLeft, DpadDown, DpadRight);
++    const bool use_arrows = arrows == "Up/Left/Down/Right";
++    const auto movement = directions(LeftUp, LeftLeft, LeftDown, LeftRight);
++    const auto camera = directions(RightUp, RightLeft, RightDown, RightRight);
++    castaway::ui::KeyLabels labels{
++        {label(Cross), label(Triangle), movement,
++         use_arrows ? tr("strzałek") : tr("klawiszy ") + directions(DpadUp, DpadLeft, DpadDown, DpadRight),
++         tr("klawiszy ") + camera, "Escape", label(Square), label(Circle),
++         label(Select), label(L2), label(R2), label(L1), label(R1), label(Select), label(L2)},
++        movement,
++        label(DpadLeft) + tr(" i ") + label(DpadRight),
++        label(DpadUp) + tr(" i ") + label(DpadDown),
++    };
++    labels.keycaps = {key(Cross), key(Triangle), four(LeftUp, LeftLeft, LeftDown, LeftRight),
++                      use_arrows ? "Strzałki" : arrows,
++                      four(RightUp, RightLeft, RightDown, RightRight), "Esc", key(Square), key(Circle),
++                      key(Select), key(L2), key(R2), key(L1), key(R1), key(Select), key(L2)};
++    castaway::display::update_keycaps(labels.keycaps, {key(DpadUp), key(DpadLeft), key(DpadDown), key(DpadRight)});
++    castaway::ui::set_key_labels(std::move(labels));
+ }
+ 
+ void press_from_keyboard(SDL_Scancode key, std::uint16_t button) {
+@@ -651,8 +674,24 @@
+ #endif
+     reload_keys_if_changed();
+     g_card.text = keymap::card_text(g_keys);
++#ifdef CASTAWAY_ACCESSIBILITY
++    const char *const close_label = tr("Zamknij");
++    const char *const save_label = tr("Szybki zapis (F5)");
++    const char *const load_label = tr("Wczytaj szybki zapis (F8)");
++    const char *const title_label = tr("Klawisze gry");
++    if (!g_keys_path.empty()) {
++        g_card.text += '\n';
++        g_card.text += tr("Klawisze zmienisz w ustawieniach gry pod F1. Możesz też edytować ten plik.");
++        g_card.text += "\n" + g_keys_path + "\n";
++    }
++#else
++    constexpr const char *close_label = "Close";
++    constexpr const char *save_label = "Quick save (F5)";
++    constexpr const char *load_label = "Quick load (F8)";
++    constexpr const char *title_label = "Keys (F1)";
+     if (!g_keys_path.empty())
+         g_card.text += "\nTo change keys: \"Change keys\" in the quick menu, or edit this file (the game reads it again when you come back):\n" + g_keys_path + "\n";
++#endif
+     if (g_notice_text == kStartNotice) {
+         g_notice_text.clear();
+         refresh_title();
+@@ -667,16 +706,16 @@
+     g_card.failed.store(false);
+     g_card.chosen.store(kCardClose);
+     g_card.state.store(1, std::memory_order_release);
+-    std::thread([] {
++    std::thread([close_label, save_label, load_label, title_label] {
+         SDL_MessageBoxButtonData buttons[] = {
+-            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCardClose, "Close"},
+-            {0, kCardSave, "Quick save (F5)"},
+-            {0, kCardLoad, "Quick load (F8)"},
++            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCardClose, close_label},
++            {0, kCardSave, save_label},
++            {0, kCardLoad, load_label},
+         };
+         SDL_MessageBoxData box{};
+         box.flags = SDL_MESSAGEBOX_INFORMATION;
+         box.window = nullptr;  // the box is not tied to the game window, whose thread is not the one that waits for it
+-        box.title = "Keys (F1)";
++        box.title = title_label;
+         box.message = g_card.text.c_str();
+         box.numbuttons = static_cast<int>(std::size(buttons));
+         box.buttons = buttons;
+@@ -691,17 +730,21 @@
+     }).detach();
+ #else
+     SDL_MessageBoxButtonData buttons[] = {
+-        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCardClose, "Close"},
+-        {0, kCardSave, "Quick save (F5)"},
+-        {0, kCardLoad, "Quick load (F8)"},
++        {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, kCardClose, close_label},
++        {0, kCardSave, save_label},
++        {0, kCardLoad, load_label},
+ #ifdef _WIN32
++#ifdef CASTAWAY_ACCESSIBILITY
++        {0, kCardEdit, tr("Edytuj keys.ini")},
++#else
+         {0, kCardEdit, "Edit keys.ini"},
++#endif
+ #endif
+     };
+     SDL_MessageBoxData box{};
+     box.flags = SDL_MESSAGEBOX_INFORMATION;
+     box.window = g_window;
+-    box.title = "Keys (F1)";
++    box.title = title_label;
+     box.message = g_card.text.c_str();
+     box.numbuttons = static_cast<int>(std::size(buttons));
+     box.buttons = buttons;
+@@ -1059,7 +1102,7 @@
+     if (!g_menu.is_open()) return;
+     g_menu.close();
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    castaway::access::speak("Powrót do gry.");
++    castaway::access::speak(tr("Powrót do gry."));
+ #endif
+     g_block_input[0] = g_block_input[1] = true;
+     menu_paint();  // takes the panel away (shown at once, before the game's next picture)
+@@ -1113,7 +1156,11 @@
+         if (e.key.repeat) return true;
+         if (e.key.keysym.scancode == SDL_SCANCODE_ESCAPE) {
+             g_menu.stop_capture();
++#ifdef CASTAWAY_ACCESSIBILITY
++            g_key_note = tr("Anulowano zmianę klawisza.");
++#else
+             g_key_note = "Nothing changed.";
++#endif
+             menu_paint();
+             return true;
+         }
+@@ -1123,7 +1170,11 @@
+     case SDL_MOUSEWHEEL: input = e.wheel.y > 0 ? keymap::kWheelUp : e.wheel.y < 0 ? keymap::kWheelDown : 0; break;
+     case SDL_CONTROLLERBUTTONDOWN:
+         g_menu.stop_capture();
++#ifdef CASTAWAY_ACCESSIBILITY
++        g_key_note = tr("Anulowano zmianę klawisza.");
++#else
+         g_key_note = "Nothing changed.";
++#endif
+         menu_paint();
+         return true;
+     case SDL_KEYUP: case SDL_MOUSEBUTTONUP: case SDL_MOUSEMOTION: case SDL_CONTROLLERBUTTONUP: case SDL_CONTROLLERAXISMOTION: return true;
+@@ -1188,7 +1239,11 @@
+         std::vector<int> changed;
+         keymap::restore_default_inputs(g_keys, changed);
+         write_key_lines(changed);
++#ifdef CASTAWAY_ACCESSIBILITY
++        g_key_note = tr("Domyślne klawisze są aktywne.");
++#else
+         g_key_note = changed.empty() ? "These are the default keys already." : "The default keys are back.";
++#endif
+         std::fprintf(stderr, "[menu] the default keys are back (%zu button%s changed)\n", changed.size(), changed.size() == 1 ? "" : "s");
+         break;
+     }
+@@ -1336,23 +1391,22 @@
+ #ifdef CASTAWAY_ACCESSIBILITY
+         if (n.kind == 2) {
+             castaway::world::release_controls(true);
+-            castaway::access::speak("Wczytano szybki zapis.", true);
++            n.text = tr("Wczytano szybki zapis.");
+         } else if (n.kind == 1) {
+-            castaway::access::speak("Utworzono szybki zapis.", true);
++            n.text = tr("Utworzono szybki zapis.");
+         } else if (n.text == "Saving (F5)...") {
+-            castaway::access::speak("Zapisuję grę.", true);
++            n.text = tr("Zapisuję grę.");
+         } else if (n.text == "Loading (F8)...") {
+-            castaway::access::speak("Wczytuję grę.", true);
++            n.text = tr("Wczytuję grę.");
+         } else if (n.text.starts_with("No quick save yet")) {
+-            castaway::access::speak("Brak szybkiego zapisu. F5 zapisuje grę.", true);
++            n.text = tr("Brak szybkiego zapisu. F5 zapisuje grę.");
+         } else if (n.text.starts_with("Could not save")) {
+-            castaway::access::speak("Nie udało się zapisać gry.", true);
++            n.text = tr("Nie udało się zapisać gry.");
+         } else if (n.text.starts_with("Could not load") || n.text.starts_with("The newest quick save") ||
+                    n.text.starts_with("The quick load failed")) {
+-            castaway::access::speak("Nie udało się wczytać szybkiego zapisu.", true);
+-        } else {
+-            castaway::access::speak(n.text);
+-        }
++            n.text = tr("Nie udało się wczytać szybkiego zapisu.");
++        }
++        castaway::access::speak(n.text, true);
+ #endif
+         g_notice_text = n.text;
+         g_notice_until = SDL_GetTicks() + (n.kind == 0 ? 5000u : 6000u);
+@@ -1401,6 +1455,9 @@
+ };
+ 
+ void poll() {
++#ifdef CASTAWAY_ACCESSIBILITY
++    if (g_key_language != castaway::locale::language()) update_castaway_key_labels();
++#endif
+ #ifdef CASTAWAY_ACCESSIBILITY
+     const bool text_entry = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) &&
+         !g_menu.is_open() && castaway::access::is_enabled() && castaway::ui::keyboard_active();
+@@ -1697,7 +1754,34 @@
+     return on;
+ }
+ 
+-constexpr double kSteerMs = 90.0;  // the sound the clock-paced game keeps waiting for the device: enough that a device taking large blocks does not dip it under the stretcher's gap guard (~45 ms with a 20 ms frame), which would stretch the sound for no reason
++// The stretcher needs extra lookahead. In direct mode the reserve only covers a game frame
++// and the device's burst size. The clock stays in charge in both modes.
++double audio_reserve_ms() {
++    const auto &config = g_pipe->config();
++#ifdef CASTAWAY_ACCESSIBILITY
++    if (!config.stretch) return config.target_ms;
++#endif
++    return 90.0;
++}
++
++#ifdef CASTAWAY_ACCESSIBILITY
++class FrameTimer {
++public:
++    FrameTimer() : timer_(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
++                                                TIMER_MODIFY_STATE | SYNCHRONIZE)) {}
++    ~FrameTimer() { if (timer_) CloseHandle(timer_); }
++
++    bool sleep_ms(double milliseconds) const {
++        LARGE_INTEGER due{};
++        due.QuadPart = -static_cast<LONGLONG>(milliseconds * 10000.0);
++        return timer_ && SetWaitableTimerEx(timer_, &due, 0, nullptr, nullptr, nullptr, 0) &&
++               WaitForSingleObject(timer_, INFINITE) == WAIT_OBJECT_0;
++    }
++
++private:
++    HANDLE timer_;
++};
++#endif
+ 
+ // Waits until the performance counter reaches `target`: sleeps while more than 2 ms are left, then spins, for a frame edge within
+ // a few microseconds (SDL_Delay alone wakes up to a millisecond late, which is the unevenness this is meant to remove).
+@@ -1707,6 +1791,14 @@
+         const std::uint64_t now = SDL_GetPerformanceCounter();
+         if (now >= target) return;
+         const double left_ms = static_cast<double>(target - now) * 1000.0 / static_cast<double>(frequency);
++#ifdef CASTAWAY_ACCESSIBILITY
++        thread_local FrameTimer timer;
++        if (left_ms > 0.8 && timer.sleep_ms(left_ms - 0.35)) continue;
++        if (left_ms <= 0.8) {
++            YieldProcessor();
++            continue;
++        }
++#endif
+         if (left_ms > 2.0) SDL_Delay(static_cast<Uint32>(left_ms - 1.5));
+         else std::this_thread::yield();
+     }
+@@ -1719,19 +1811,32 @@
+         g_pipe->frame(audio_seconds());
+         const double started = audio_seconds();
+         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
+-        const double steer = std::clamp((g_pipe->queued_ms() - kSteerMs) / kSteerMs * 0.02, -0.01, 0.01);
++        const double reserve = audio_reserve_ms();
++        const double queued = g_pipe->queued_ms();
++        const bool direct = !g_pipe->config().stretch;
++        const double steer = std::clamp((queued - reserve) / reserve * 0.02, -0.01, 0.01);
+         const auto period = static_cast<std::uint64_t>(frequency / (ps2::g_options.pal ? 50.0 : 60.0) * (1.0 + steer));
+         const std::uint64_t now = SDL_GetPerformanceCounter();
+-        // more than two frames behind (a load, a hold): start counting again from now rather than rushing to catch up
+-        if (g_last && now < g_last + 2 * period) {
++        // Direct playback can make up a few late frames without changing the
++        // output tempo. Refill a depleted queue before waiting again.
++        if (direct && queued < reserve - 16.0) {
++            g_last = now;
++        } else if (g_last && now < g_last + (direct ? 4 : 2) * period) {
+             g_last += period;
+             wait_until(g_last);
+         } else {
+             g_last = now;
+         }
++        if (direct) {
++            // A stalled or disconnected endpoint must not pause the game.
++            // Discard an old backlog when the device starts taking samples again.
++            if (g_pipe->queued_ms() > 4.0 * reserve) g_pipe->flush();
++            note_audio();
++            return;
++        }
+         // a device that takes far less than the game makes (or none at all) must still hold the game: the old wait, as a ceiling
+         const double hold = audio_seconds();
+-        while (g_pipe->queued_ms() > 3.0 * kSteerMs && audio_seconds() - hold < 1.0) SDL_Delay(1);
++        while (g_pipe->queued_ms() > 3.0 * reserve && audio_seconds() - hold < 1.0) SDL_Delay(1);
+         const double waited = audio_seconds() - started;
+         g_pipe->note_wait(waited);
+         note_audio();
+@@ -2064,11 +2169,11 @@
+     static std::uint64_t seen = 0, last_report = 0;
+     write_audio_dumps();
+     g_pushlog.add(1, 0, audio_seconds());
+-    const std::uint64_t dry = g_pipe->stats().dry;
++    const std::uint64_t dry = g_pipe->underruns();
+     const std::uint64_t now = SDL_GetPerformanceCounter();
+     if (dry > seen && (!last_report || now - last_report > 5 * SDL_GetPerformanceFrequency())) {
+-        std::fprintf(stderr, "[audio] the sound ran dry at frame %llu (%llu times so far): the game runs slower than real time%s\n", static_cast<unsigned long long>(ps2::frames_run()),
+-                     static_cast<unsigned long long>(dry), g_pipe->config().stretch ? " than the sound can be stretched to" : "");
++        std::fprintf(stderr, "[audio] playback buffer empty around frame %llu (%llu times so far)\n",
++                     static_cast<unsigned long long>(ps2::frames_run()), static_cast<unsigned long long>(dry));
+         last_report = now;
+     }
+     seen = dry;
+@@ -2102,6 +2207,10 @@
+ void poll_input() { poll(); }
+ 
+ bool open_window(bool fullscreen) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    ps2::os::set_env("PS2_GPU_WARMUP", "1");
++    if (ps2::os::env("PS2_QOS").empty()) ps2::os::set_env("PS2_QOS", "1");
++#endif
+     const std::string script = ps2::os::env("PS2_PAD_SCRIPT"), pad_log = ps2::os::env("PS2_PAD_LOG"), no_beep = ps2::os::env("PS2_NO_BEEP");
+     g_beep_on = no_beep.empty() || no_beep == "0";
+     g_pad_log = !pad_log.empty() && pad_log != "0";
+@@ -2180,11 +2289,21 @@
+     want.freq = 48000;
+     want.format = AUDIO_S16SYS;
+     want.channels = 2;
++    const std::string stretch = ps2::os::env("PS2_AUDIO_STRETCH"), stretch_max = ps2::os::env("PS2_AUDIO_STRETCH_MAX");
++    static ps2sound::PipeConfig config;
++#ifdef CASTAWAY_ACCESSIBILITY
++    want.samples = 512;
++    config.stretch = stretch == "1";
++    if (!config.stretch) {
++        config.rebuffer = true;
++        config.target_ms = 68.0;
++        config.pace_ms = 78.0;
++        config.restart_ms = 52.0;
++    }
++#else
+     want.samples = 1024;
+-    // PS2_AUDIO_STRETCH=0 plays the sound as it comes (silence where it runs short); PS2_AUDIO_STRETCH_MAX=<ratio> changes the limit
+-    static ps2sound::PipeConfig config;
+-    const std::string stretch = ps2::os::env("PS2_AUDIO_STRETCH"), stretch_max = ps2::os::env("PS2_AUDIO_STRETCH_MAX");
+     config.stretch = stretch != "0";
++#endif
+     if (const double limit = std::atof(stretch_max.c_str()); limit >= 1.5 && limit <= 20.0) config.max_ratio = limit;
+     static ps2sound::SoundPipe pipe(config);
+     g_pipe = &pipe;
+@@ -2198,6 +2317,8 @@
+             std::fprintf(stderr, "[audio] sound device %s (%s): %d Hz, %d channels; the game's sound is 48000 Hz stereo\n", name ? name : "?",
+                          SDL_GetCurrentAudioDriver(), device.freq, device.channels);
+         SDL_free(name);
++        std::fprintf(stderr, "[audio] SDL callback: %u samples (%.2f ms), queue target %.0f ms\n",
++                     unsigned(have.samples), have.samples * 1000.0 / have.freq, audio_reserve_ms());
+         const std::string dump = ps2::os::env("PS2_AUDIO_DUMP");
+         if (!dump.empty() && g_dump.open(dump)) {
+             g_pipe->device_tap.on = true;
+@@ -2208,8 +2329,8 @@
+             g_pipe->heard_tap.on = true;
+             std::fprintf(stderr, "[audio] writing what the speaker plays (silence included) to %s\n", heard.c_str());
+         }
+-        std::fprintf(stderr, "[audio] %s\n", config.stretch ? "when the game runs slower than real time its sound is played slower, with the same pitch (PS2_AUDIO_STRETCH=0 switches that off)"
+-                                                          : "stretching is off: the sound is played as it comes, with silence where the game was too slow");
++        std::fprintf(stderr, "[audio] %s\n", config.stretch ? "time stretching enabled"
++                                                          : "direct playback at the original tempo");
+         SDL_PauseAudioDevice(g_audio, 0);
+         ps2::set_audio_sink(queue_audio);
+     } else {
+diff --git a/runtime/include/ps2/disc.hpp b/runtime/include/ps2/disc.hpp
+--- a/runtime/include/ps2/disc.hpp
++++ b/runtime/include/ps2/disc.hpp
+@@ -4,6 +4,7 @@
+ #include <cstdint>
+ #include <functional>
+ #include <optional>
++#include <span>
+ #include <string>
+ #include <vector>
+ 
+@@ -19,10 +20,12 @@
+ 
+ using Reader = std::function<std::size_t(std::uint64_t offset, void *out, std::size_t size)>;
+ using Probe = std::function<bool(std::uint64_t offset, std::size_t size)>;
++using ReadPatch = void (*)(std::uint64_t offset, std::span<std::uint8_t> data);
+ 
+ bool open(const std::string &path);
+ bool open(const std::string &name, std::uint64_t size, Reader reader, Probe probe = {});
+ bool is_open();
++void patch_reads(ReadPatch patch);
+ bool read(std::uint32_t sector, std::uint32_t count, void *out);
+ bool ready(std::uint32_t sector, std::uint32_t count);
+ std::optional<Entry> find(const std::string &path);  // layer 0's file system first, as cdvdman's sceCdSearchFile
+diff --git a/runtime/src/disc.cpp b/runtime/src/disc.cpp
+--- a/runtime/src/disc.cpp
++++ b/runtime/src/disc.cpp
+@@ -20,6 +20,7 @@
+ std::FILE *g_file = nullptr;
+ Reader g_reader;
+ Probe g_probe;
++ReadPatch g_patch = nullptr;
+ std::uint64_t g_size = 0;
+ std::uint32_t g_layer1 = 0;
+ std::map<std::string, Entry> g_index;
+@@ -178,13 +179,17 @@
+ 
+ bool is_open() { return static_cast<bool>(g_reader); }
+ 
++void patch_reads(ReadPatch patch) { g_patch = patch; }
++
+ bool read(std::uint32_t sector, std::uint32_t count, void *out) {
+     if (!g_reader) return false;
+     const cost::Timer time_it(cost::kDisc);
+     const std::size_t want = static_cast<std::size_t>(count) * kSector;
+     if (cost::g_on) cost::g_disc_bytes += want;
+     const auto started = hitch::on() ? hitch::Clock::now() : hitch::Clock::time_point{};
+-    const std::size_t got = g_reader(static_cast<std::uint64_t>(sector) * kSector, out, want);
++    const auto offset = static_cast<std::uint64_t>(sector) * kSector;
++    const std::size_t got = g_reader(offset, out, want);
++    if (g_patch && got) g_patch(offset, {static_cast<std::uint8_t *>(out), got});
+     if (hitch::on()) {  // PS2_HITCH_LOG=<ms>: a disc read that held the game up (one third of the limit, since a frame has other work too)
+         const double ms = hitch::ms_since(started);
+         if (ms > hitch::threshold_ms() / 3) std::fprintf(stderr, "[hitch] disc read of %u sectors at sector %u (%.1f MB) took %.1f ms\n", count, sector, want / 1048576.0, ms);
+diff --git a/runtime/src/gs/gpu/gpu.cpp b/runtime/src/gs/gpu/gpu.cpp
+--- a/runtime/src/gs/gpu/gpu.cpp
++++ b/runtime/src/gs/gpu/gpu.cpp
+@@ -5012,6 +5012,12 @@
+     std::fprintf(stderr, "[gpu] %d shaders compiled in %.0f ms\n", kPipelines, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - compile_start).count());
+ #ifdef __EMSCRIPTEN__
+     if (has_mip) build_mip();  // the browser build has no threads
++#else
++    // Finish the one-time GPU work before starting clocks and playback.
++    if (has_mip && os::env("PS2_GPU_WARMUP") == "1") {
++        g_raster_mip_thread->join();
++        g_raster_mip_ready.store(true, std::memory_order_release);
++    }
+ #endif
+     release_module();
+     return true;

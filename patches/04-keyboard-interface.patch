@@ -1,0 +1,301 @@
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -163,6 +163,8 @@
+ #ifdef CASTAWAY_ACCESSIBILITY
+ bool g_text_entry = false;
+ std::array<bool, SDL_NUM_SCANCODES> g_consumed_keys{};
++std::uint16_t g_keyboard_action = 0;
++Uint32 g_keyboard_action_until = 0;
+ #endif
+ int g_stick_step[2] = {};  // the left stick moving the highlight: -1 up, 1 down, 0 near the middle
+ // The inner resolution (PS2_SCALE): the one of this run, and the one keys.ini holds for the next start (the menu changes that one).
+@@ -509,6 +511,32 @@
+     if (!error) g_keys_time = t;
+ }
+ 
++#ifdef CASTAWAY_ACCESSIBILITY
++void update_castaway_key_labels() {
++    using namespace keymap;
++    const auto label = [](Action action) { return spoken_key(g_keys, action); };
++    const auto directions = [&](Action up, Action left, Action down, Action right) {
++        return label(up) + ", " + label(left) + ", " + label(down) + " i " + label(right);
++    };
++    const auto menu = directions(DpadUp, DpadLeft, DpadDown, DpadRight);
++    castaway::ui::set_key_labels({
++        {label(Cross), label(Triangle), label(Select),
++         menu == "strzałka w górę, strzałka w lewo, strzałka w dół i strzałka w prawo" ? "strzałek" : "klawiszy " + menu,
++         "klawiszy " + directions(RightUp, RightLeft, RightDown, RightRight), "Escape", label(Square), label(Circle),
++         "", "", "", label(L1), label(R1), "", "", ""},
++        directions(LeftUp, LeftLeft, LeftDown, LeftRight),
++        label(DpadLeft) + " i " + label(DpadRight),
++        label(DpadUp) + " i " + label(DpadDown),
++    });
++}
++
++void press_from_keyboard(SDL_Scancode key, std::uint16_t button) {
++    g_consumed_keys[key] = true;
++    g_keyboard_action = button;
++    g_keyboard_action_until = SDL_GetTicks() + 45;
++}
++#endif
++
+ // Reads keys.ini; writes it with the defaults when it is missing. A line that cannot be read is logged and ignored.
+ void load_keys() {
+     std::string text;
+@@ -532,6 +560,9 @@
+     if (have) keymap::parse(text, config, problems);
+     for (const std::string &p : problems) std::fprintf(stderr, "[keys] %s, %s\n", g_keys_path.c_str(), p.c_str());
+     g_keys = config;
++#ifdef CASTAWAY_ACCESSIBILITY
++    update_castaway_key_labels();
++#endif
+     if (!g_look_forced && config.look >= 0) g_look = config.look;
+     g_keys.look = g_look;
+     ps2::set_video_options(static_cast<std::uint32_t>(g_look));
+@@ -722,6 +753,9 @@
+     const bool focus = !g_window || (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
+     const Uint32 mouse = focus ? SDL_GetMouseState(nullptr, nullptr) : 0;
+     const Uint32 now = SDL_GetTicks();
++#ifdef CASTAWAY_ACCESSIBILITY
++    if (static_cast<Sint32>(g_keyboard_action_until - now) > 0) pressed |= g_keyboard_action;
++#endif
+     const auto down = [&](int input) {
+         switch (input) {
+         case keymap::kMouseLeft: return (mouse & SDL_BUTTON_LMASK) != 0;
+@@ -1046,6 +1080,9 @@
+ // the lines of keys.ini for these buttons, written with the keys now in force (comments and every other line stay as they are)
+ void write_key_lines(const std::vector<int> &actions) {
+     if (actions.empty()) return;
++#ifdef CASTAWAY_ACCESSIBILITY
++    update_castaway_key_labels();
++#endif
+     rewrite_keys_file(
+         [&](const std::string &text) {
+             std::string out = text;
+@@ -1395,7 +1432,10 @@
+ #ifdef CASTAWAY_ACCESSIBILITY
+         if (e.type == SDL_KEYUP && e.key.keysym.scancode < SDL_NUM_SCANCODES)
+             g_consumed_keys[e.key.keysym.scancode] = false;
+-        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) g_consumed_keys.fill(false);
++        if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
++            g_consumed_keys.fill(false);
++            g_keyboard_action_until = 0;
++        }
+         if (g_text_entry && e.type == SDL_TEXTINPUT) {
+             castaway::ui::input_text(e.text.text);
+             continue;
+@@ -1417,8 +1457,17 @@
+             default: break;
+             }
+         }
+-        if (castaway::access::is_enabled() && e.type == SDL_KEYDOWN && !e.key.repeat) {
++        if (castaway::access::is_enabled() && e.type == SDL_KEYDOWN && !e.key.repeat &&
++            e.key.windowID == SDL_GetWindowID(g_window)) {
+             const auto key = e.key.keysym.scancode;
++            const auto modifiers = e.key.keysym.mod;
++            if (key == SDL_SCANCODE_F1 && (modifiers & KMOD_SHIFT)) {
++                castaway::access::discard_frame();
++                castaway::access::speak(g_menu.is_open()
++                    ? "Menu portu. Strzałki wybierają pozycję. Enter zatwierdza. Escape wraca."
++                    : castaway::ui::keyboard_help(), true);
++                continue;
++            }
+             if (key == SDL_SCANCODE_F6) {
+                 if (g_menu.is_open()) castaway::access::repeat();
+                 else castaway::access::request_frame(false);
+@@ -1427,6 +1476,27 @@
+             if (key == SDL_SCANCODE_F7) {
+                 castaway::access::repeat();
+                 continue;
++            }
++            const auto context = castaway::ui::keyboard_context();
++            if (!g_text_entry && !g_menu.is_open() && !(modifiers & (KMOD_ALT | KMOD_CTRL | KMOD_GUI))) {
++                using castaway::ui::EscapeAction;
++                if (key == SDL_SCANCODE_ESCAPE) {
++                    castaway::access::discard_frame();
++                    press_from_keyboard(key, context.escape == EscapeAction::pause ? kStart :
++                                             context.escape == EscapeAction::close_credits ? kCross : kTriangle);
++                    castaway::access::request_frame(true);
++                    continue;
++                }
++                if (key == SDL_SCANCODE_TAB && context.tabs) {
++                    castaway::access::discard_frame();
++                    press_from_keyboard(key, (modifiers & KMOD_SHIFT) ? kL1 : kR1);
++                    castaway::access::request_frame(true);
++                    continue;
++                }
++                if (key == SDL_SCANCODE_SPACE && context.ingredients) {
++                    press_from_keyboard(key, kCross);
++                    continue;
++                }
+             }
+             if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F3) {
+                 castaway::access::discard_frame();
+@@ -1443,7 +1513,7 @@
+                 const int direction = key == SDL_SCANCODE_PAGEUP ? -1 : 1;
+                 const bool category = (e.key.keysym.mod & KMOD_CTRL) != 0;
+                 if (!category && (castaway::ui::step_map(direction) || castaway::ui::step_credits(direction))) continue;
+-                castaway::access::speak(castaway::world::step(direction, category), true);
++                if (context.world) castaway::access::speak(castaway::world::step(direction, category), true);
+                 continue;
+             }
+             if (!g_text_entry && !g_menu.is_open() && (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER) &&
+@@ -1468,6 +1538,9 @@
+                 case SDL_SCANCODE_DELETE:
+                     command = (e.key.keysym.mod & KMOD_CTRL) ? Command::relocate_adjacent : Command::relocate;
+                     break;
++                case SDL_SCANCODE_E:
++                    if (modifiers & (KMOD_ALT | KMOD_CTRL | KMOD_GUI)) break;
++                    [[fallthrough]];
+                 case SDL_SCANCODE_F10: command = Command::interact; break;
+                 case SDL_SCANCODE_F8:
+                     castaway::access::discard_frame();
+@@ -1477,8 +1550,10 @@
+                 default: break;
+                 }
+                 if (command) {
+-                    castaway::access::discard_frame();
+-                    castaway::access::speak(castaway::world::command(*command), true);
++                    if (context.world) {
++                        castaway::access::discard_frame();
++                        castaway::access::speak(castaway::world::command(*command), true);
++                    }
+                     continue;
+                 }
+             }
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -170,7 +170,9 @@
+ 
+ bool is_reserved(int input) {
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    if (input == SDL_SCANCODE_F4 || input == SDL_SCANCODE_F6 || input == SDL_SCANCODE_F7 || input == SDL_SCANCODE_PAGEUP ||
++    if (input == SDL_SCANCODE_ESCAPE || input == SDL_SCANCODE_TAB || input == SDL_SCANCODE_E ||
++        input == SDL_SCANCODE_F3 || input == SDL_SCANCODE_F4 || input == SDL_SCANCODE_F6 || input == SDL_SCANCODE_F7 ||
++        input == SDL_SCANCODE_PAGEUP ||
+         input == SDL_SCANCODE_PAGEDOWN || input == SDL_SCANCODE_HOME || input == SDL_SCANCODE_END ||
+         input == SDL_SCANCODE_DELETE || input == SDL_SCANCODE_F10) return true;
+ #endif
+@@ -201,6 +203,12 @@
+     set(Start, {SDL_SCANCODE_ESCAPE});
+     set(Select, {SDL_SCANCODE_TAB, SDL_SCANCODE_BACKSPACE});
+ #ifdef CASTAWAY_ACCESSIBILITY
++    set(RightUp, {SDL_SCANCODE_U});
++    set(Cross, {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_KP_ENTER});
++    set(Circle, {SDL_SCANCODE_I, kMouseMiddle});
++    set(L1, {SDL_SCANCODE_LEFTBRACKET, kMouseX2});
++    set(Start, {SDL_SCANCODE_P});
++    set(Select, {SDL_SCANCODE_BACKSPACE});
+     set(Roll, {});
+ #else
+     set(Roll, {SDL_SCANCODE_LCTRL, kMouseX1});
+@@ -419,6 +427,21 @@
+ }
+ 
+ std::string card_text(const Config &c) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    std::string t =
++        "Sterowanie w Bezludnej wyspie\n\n"
++        "Escape otwiera pauzę lub wraca. E uruchamia czynność ze skanera.\n"
++        "Page Up i Page Down wybierają cel. Ctrl z nimi zmienia kategorię.\n"
++        "Home prowadzi do celu. End blokuje kamerę. Delete przenosi w zasięg.\n"
++        "Tab i Shift z Tab przełączają zakładki wyposażenia, mapy i zbiorów.\n"
++        "F3 zmienia zasięg skanera. F4 odczytuje stan Sima.\n"
++        "F5 i F8 to szybki zapis i wczytanie. F6 i F7 to odczyt ekranu i powtórzenie.\n"
++        "Shift z F1 podaje skróty bieżącego ekranu.\n\n";
++    for (int action = DpadUp; action <= Start; ++action) {
++        if (!c.inputs[action].empty()) t += std::string(action_label(action)) + " — " + keys_text(c, action) + "\n";
++    }
++    return t;
++#else
+     std::string t = "The game window must be in front.\n\n";
+     const auto line = [&](const std::string &label, const std::string &keys) { t += label + ":  " + keys + "\n"; };
+     line("Walk (up, left, down, right)", list(c, LeftUp) + ", " + list(c, LeftLeft) + ", " + list(c, LeftDown) + ", " + list(c, LeftRight));
+@@ -446,17 +469,57 @@
+     t += "On some laptops the F keys need the Fn key held down: Fn + F1 opens the quick menu. The buttons below work without Fn.\n";
+     if (!c.inputs[Help].empty()) t += "This card at once: " + list(c, Help) + "\n";
+     return t;
++#endif
+ }
+ 
+ const char *action_label(int action) {
++#ifdef CASTAWAY_ACCESSIBILITY
++    static const char *const labels[kChangeableCount] = {
++        "Pozycja wyżej", "Pozycja niżej", "Pozycja w lewo", "Pozycja w prawo",
++        "Idź naprzód", "Idź w tył", "Idź w lewo", "Idź w prawo",
++        "Kamera w górę", "Kamera w dół", "Kamera w lewo", "Kamera w prawo",
++        "Potwierdź", "Szybkie wyposażenie lub usuń składnik", "Pokaż szczegóły", "Wstecz",
++        "Poprzednia zakładka", "Następna zakładka lub szybszy czas", "Poprzedni Sim", "Następny Sim",
++        "Dodatkowa akcja ruchu", "Dodatkowa akcja kamery", "Pauza", "Dodatkowa akcja menu",
++        "Ruch łączony", "Skrót pomocniczy"};
++#else
+     static const char *const labels[kChangeableCount] = {
+         "D-pad Up", "D-pad Down", "D-pad Left", "D-pad Right", "Left stick Up", "Left stick Down", "Left stick Left", "Left stick Right",
+         "Right stick Up", "Right stick Down", "Right stick Left", "Right stick Right", "Cross", "Circle", "Square", "Triangle",
+         "L1", "R1", "L2", "R2", "L3", "R3", "Start", "Select", "Roll", "Rage (L3 + R3)"};
++#endif
+     return action >= 0 && action < kChangeableCount ? labels[action] : action_name(action);
+ }
+ 
+ std::string keys_text(const Config &config, int action) { return list(config, action); }
++
++#ifdef CASTAWAY_ACCESSIBILITY
++std::string spoken_key(const Config &config, int action) {
++    if (config.inputs[action].empty()) return "nieprzypisany klawisz";
++    const int input = config.inputs[action].front();
++    switch (input) {
++    case SDL_SCANCODE_KP_ENTER: return "Enter numeryczny";
++    case SDL_SCANCODE_SPACE: return "Spacja";
++    case SDL_SCANCODE_UP: return "strzałka w górę";
++    case SDL_SCANCODE_DOWN: return "strzałka w dół";
++    case SDL_SCANCODE_LEFT: return "strzałka w lewo";
++    case SDL_SCANCODE_RIGHT: return "strzałka w prawo";
++    case SDL_SCANCODE_LEFTBRACKET: return "lewy nawias kwadratowy";
++    case SDL_SCANCODE_RIGHTBRACKET: return "prawy nawias kwadratowy";
++    case SDL_SCANCODE_LSHIFT: return "lewy Shift";
++    case SDL_SCANCODE_RSHIFT: return "prawy Shift";
++    case kMouseLeft: return "lewy przycisk myszy";
++    case kMouseRight: return "prawy przycisk myszy";
++    case kMouseMiddle: return "środkowy przycisk myszy";
++    default:
++        if (input > 0 && input < kScancodes) {
++            const auto *label = SDL_GetKeyName(SDL_GetKeyFromScancode(static_cast<SDL_Scancode>(input)));
++            if (label && *label) return label;
++        }
++        return input_name(input);
++    }
++}
++#endif
+ 
+ namespace {
+ 
+diff --git a/host/keymap.hpp b/host/keymap.hpp
+--- a/host/keymap.hpp
++++ b/host/keymap.hpp
+@@ -59,6 +59,9 @@
+ constexpr int kChangeableCount = Rage + 1;
+ const char *action_label(int action);                      // "Square", "Left stick Up", "Rage (L3 + R3)"
+ std::string keys_text(const Config &config, int action);   // "Left Mouse", "Space, Enter, Keypad Enter", "none"
++#ifdef CASTAWAY_ACCESSIBILITY
++std::string spoken_key(const Config &config, int action);
++#endif
+ // keys.ini text with the line of `action` set to the keys in `config` (other lines, comments included, untouched; the line is added at the end when missing)
+ std::string with_inputs(const std::string &file_text, int action, const std::vector<int> &inputs);
+ // Gives `input` (a key or mouse button) to `action`, which loses the keys it had. A button that already had `input` swaps: it gets the keys
+diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -352,7 +352,11 @@
+         draw_keys(window_width, window_height, values, out);
+         return;
+     }
++#ifdef CASTAWAY_ACCESSIBILITY
++    static const std::string kTitleText = "Menu gry", kHint = "Enter potwierdza     Escape wraca";
++#else
+     static const std::string kTitleText = "Quick menu - the game waits", kHint = "Enter / Cross: OK     F1 / Esc / Circle: back";
++#endif
+     std::string lines[kEntries];
+     std::size_t chars = std::max(kTitleText.size(), kHint.size());
+     for (int i = 0; i < kEntries; ++i) {

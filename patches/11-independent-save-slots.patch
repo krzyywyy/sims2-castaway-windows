@@ -1,0 +1,694 @@
+diff --git a/host/main.cpp b/host/main.cpp
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -115,7 +115,8 @@
+ int usage() {
+     std::fprintf(stderr,
+                  "usage: ps2run [elf] [--arg text]... [--frames n] [--ntsc] [--misses file]\n"
+-                 "              [--disc image.iso] [--memcard card.ps2] [--pal | --ntsc] [--trace-syscalls] [--trace-io] [--trace-threads]\n"
++                 "              [--disc image.iso] [--memcard card.ps2] [--memcard2 card2.ps2] [--pal | --ntsc]\n"
++                 "              [--trace-syscalls] [--trace-io] [--trace-threads]\n"
+                  "              [--trace-iop] [--trace-iop-hle] [--frames-dir dir] [--frame-every n] [--frame-at n]...\n"
+                  "              [--press frame:button[+button][:frames]]... [--window] [--fullscreen]\n"
+                  "              [--save-state frame:file] [--load-state file|newest] [--quick-dir dir] [--widescreen] [--patches file]\n"
+@@ -195,6 +196,10 @@
+         "--memcard", ps2::os::utf8(saves / "zapis.dat"), "--quick-dir", ps2::os::utf8(saves),
+         "--pal", "--no-record",
+     };
++    if (std::ranges::find(arguments, "--memcard") == arguments.end()) {
++        defaults.emplace_back("--memcard2");
++        defaults.push_back(ps2::os::utf8(saves / "zapis-2.dat"));
++    }
+     if (std::ranges::find(arguments, "--frames") == arguments.end()) defaults.emplace_back("--window");
+     defaults.insert(defaults.end(), arguments.begin() + 1, arguments.end());
+     arguments = std::move(defaults);
+@@ -435,18 +440,25 @@
+ // After a crash the card is never written over the card file (the card in memory may be half of a save, or damaged): the newest
+ // card, if it changed since the file was last written, goes to "<card>.crash.ps2" beside it. This saves it and puts the line about
+ // it into `line` (snprintf only: no allocation, no stream lock), returning the line's length, 0 for none.
+-int crash_card_line(char *line, std::size_t size) {
++int crash_card_line(char *line, std::size_t size, unsigned slot) {
+     const char *where = nullptr;
+     int length = 0;
+-    switch (ps2::save_memory_card_after_crash(&where)) {
++    switch (ps2::save_memory_card_after_crash(&where, slot)) {
+     case 1:
+-        length = std::snprintf(line, size, "[mc] the card changed less than a second before the crash; that newest card is kept in %s (the card file keeps the last card written normally)\n", where);
++        length = std::snprintf(line, size, "[mc] the card in slot %u changed before the crash; its newest copy is in %s (the card file keeps the last card written normally)\n", slot + 1, where);
+         break;
+-    case 2: length = std::snprintf(line, size, "[mc] the card was being changed when the program crashed; the card file keeps the last card written normally\n"); break;
+-    case 3: length = std::snprintf(line, size, "[mc] the card changed before the crash, but no copy could be written; the card file keeps the last card written normally\n"); break;
++    case 2: length = std::snprintf(line, size, "[mc] the card in slot %u was being changed when the program crashed; the card file keeps the last card written normally\n", slot + 1); break;
++    case 3: length = std::snprintf(line, size, "[mc] the card in slot %u changed before the crash, but no copy could be written; the card file keeps the last card written normally\n", slot + 1); break;
+     default: break;
+     }
+     return length < 0 ? 0 : std::min<int>(length, static_cast<int>(size) - 1);
++}
++
++constexpr std::size_t kCrashCardLog = 640;
++
++std::size_t crash_card_lines(char *buffer) {
++    const auto first = crash_card_line(buffer, kCrashCardLog, 0);
++    return first + crash_card_line(buffer + first, kCrashCardLog, 1);
+ }
+ 
+ #ifdef _WIN32
+@@ -482,8 +494,8 @@
+     }
+     if (what == 'h') ps2::flush_memory_card(true);
+     else {
+-        char line[640];
+-        const int length = crash_card_line(line, sizeof line);
++        char line[2 * kCrashCardLog];
++        const auto length = crash_card_lines(line);
+         if (length > 0) {
+             ssize_t ignored = write(2, line, static_cast<std::size_t>(length));
+             (void)ignored;
+@@ -502,11 +514,11 @@
+ // (a closed terminal writes the card file as usual), and the log copy gets everything; if the copy thread is stuck (or is the thread
+ // that crashed), the report's lines go into the log file from here. Only file handles and fixed buffers: another thread may hold a lock.
+ void after_crash([[maybe_unused]] bool crashed, [[maybe_unused]] const char *report, [[maybe_unused]] std::size_t size) {
+-    static char all[8192 + 640];
++    static char all[8192 + 2 * kCrashCardLog];
+     std::size_t length = 0;
+ #ifdef _WIN32
+-    char card[640];
+-    const int card_length = crash_card_line(card, sizeof card);
++    char card[2 * kCrashCardLog];
++    const auto card_length = crash_card_lines(card);
+     if (card_length > 0) {
+         DWORD written = 0;
+         WriteFile(GetStdHandle(STD_ERROR_HANDLE), card, static_cast<DWORD>(card_length), &written, nullptr);
+@@ -522,7 +534,7 @@
+     const char *card = "";
+ #endif
+ #ifdef PS2_WINDOW
+-    length = std::min(size, sizeof all - 640);
++    length = std::min(size, sizeof all - 2 * kCrashCardLog);
+     std::memcpy(all, report, length);
+     if (card_length > 0) {
+         std::memcpy(all + length, card, static_cast<std::size_t>(card_length));
+@@ -760,6 +772,7 @@
+             if (a == "--window" || a == "--fullscreen") window_run = true;
+             else if (a == "--frames" && i + 1 < argc) { has_max_frames = true; ++i; }
+             else if (a == "--memcard" && i + 1 < argc) ps2::g_options.memcard_path = argv[++i];
++            else if (a == "--memcard2" && i + 1 < argc) ps2::g_options.memcard2_path = argv[++i];
+             else if (a == "--quick-dir" && i + 1 < argc) ps2::g_options.quick_dir = argv[++i];
+             else if (a == "--disc" && i + 1 < argc) early_disc = argv[++i];
+             else if (a == "--game-dir" && i + 1 < argc) early_game_dir = argv[++i];
+@@ -828,6 +841,7 @@
+         else if (a == "--disc" && i + 1 < argc) ps2::g_options.disc_path = argv[++i];
+         else if (a == "--game-dir" && i + 1 < argc) given_game_dir = argv[++i];
+         else if (a == "--memcard" && i + 1 < argc) ps2::g_options.memcard_path = argv[++i];
++        else if (a == "--memcard2" && i + 1 < argc) ps2::g_options.memcard2_path = argv[++i];
+         else if (a == "--trace-iop") ps2::g_options.trace_iop_modules = true;
+         else if (a == "--trace-iop-hle") ps2::g_options.trace_iop_hle = true;
+         else if (a == "--frames-dir" && i + 1 < argc) ps2::g_options.frames_dir = argv[++i];
+@@ -936,7 +950,7 @@
+     // A window run with no --memcard has no card in slot 1, so the game cannot save and says so in its own words. The line
+     // port.sh prints at the end did not name a card, and a tester who started a game that way thought memory cards were
+     // broken (issue #129). Say it once at the start, with the card the app uses for this game (games/<name>/<name>.ps2).
+-    if (window && ps2::g_options.memcard_path.empty()) {
++    if (window && ps2::g_options.memcard_path.empty() && ps2::g_options.memcard2_path.empty()) {
+         if (game_dir.empty())
+             std::fprintf(stderr, "[mc] no memory card in slot 1, so the game cannot save: start it with --memcard <file>.ps2 (a new file is made)\n");
+         else
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -64,6 +64,7 @@
+     std::function<void()> keep_alive;
+     std::function<void(const std::string &name, const std::uint8_t *code, std::size_t size)> on_vu_program;
+     std::string memcard_path;
++    std::string memcard2_path;
+     std::function<void()> on_memcard_saved;
+     std::string save_state_path;
+     std::uint64_t save_state_frame = 0;
+@@ -182,13 +183,13 @@
+ // Writes the memory card file if the game changed the card since the last write; call it wherever the game can end. hurry: do not wait
+ // long for the card (Ctrl+C, a crash).
+ void flush_memory_card(bool hurry = false);
+-// A copy of the memory card as the game sees it now (the file may be up to 50 frames behind). false when no card is in use. With
+-// wait false the card is given up after a moment if a card command holds it.
+-bool memory_card_image(std::vector<std::uint8_t> &out, bool wait);
++// A copy of the memory card in the given zero-based slot as the game sees it now. The file may be up to 50 frames behind.
++// Returns false for an empty slot. With wait false, a busy card is given up after a moment.
++bool memory_card_image(std::vector<std::uint8_t> &out, bool wait, unsigned slot = 0);
+ // For a crash handler (runtime/src/iop/sio2.cpp): the newest card goes to "<card>.crash.ps2" beside the card file, never over it.
+ // Returns 0 when the card had not changed since it was last written, 1 when the copy was written (`where`, if not null, names it),
+ // 2 when the card was busy, 3 when the copy could not be written. It prints nothing.
+-int save_memory_card_after_crash(const char **where);
++int save_memory_card_after_crash(const char **where, unsigned slot = 0);
+ 
+ // --- Keys of a window run (docs/play-keys.md): F5 quick save, F8 quick load, F9 problem report ---
+ enum class QuickKey { save, load, report };
+diff --git a/runtime/src/iop/sio2.cpp b/runtime/src/iop/sio2.cpp
+--- a/runtime/src/iop/sio2.cpp
++++ b/runtime/src/iop/sio2.cpp
+@@ -8,6 +8,7 @@
+ #include "ps2/state.hpp"
+ 
+ #include <algorithm>
++#include <array>
+ #include <atomic>
+ #include <chrono>
+ #include <cstdio>
+@@ -62,12 +63,16 @@
+ constexpr std::size_t kCardBytes = static_cast<std::size_t>(kPageBytes) * kPages;
+ 
+ struct Card {
+-    bool present = false;
++    std::atomic<bool> present{false};
+     bool looked = false;  // the card file was looked at (once per run: a game resets the IOP several times while it boots)
+     std::string file;     // the file this run reads and writes: the one given with --memcard, or the fresh card beside it
+     std::string crash_file;  // where the card goes after a crash (never over `file`)
+     os::FileLock owner;      // "<--memcard file>.lock", held for the whole run: no second run uses the same card
++    os::FileLock fresh_owner;
+     bool backed_up = false;  // a copy of the card file went to its backups folder on this run (or the newest one there was the same)
++    bool backup_failed = false;
++    bool write_failed = false;
++    bool bad_image_reported = false;
+     std::chrono::steady_clock::time_point backup_time{};
+     std::vector<std::uint8_t> data;
+     std::size_t address = 0;
+@@ -89,7 +94,7 @@
+ // which ports the host has a controller in; kept out of save states so loading one does not unplug a pad
+ bool g_plugged[2] = {true, false};
+ Feel g_feel[2];
+-Card g_card;
++std::array<Card, 2> g_cards;
+ Dma g_dma[2];
+ 
+ void no_device() { g_stat |= 0xC000u | (0x10000u << (g_index & 15u)); }
+@@ -450,11 +455,11 @@
+     fs::path target = dir / os::path(base + ".ps2");
+     for (int n = 2; fs::exists(target, error) && n < 100; ++n) target = dir / os::path(base + "_" + std::to_string(n) + ".ps2");
+     if (!os::replace_file(os::utf8(target), current.data(), current.size(), &why)) {
+-        static bool complained = false;
+-        if (!complained) std::fprintf(stderr, "[mc] warning: no backup of the card was made: %s\n", why.c_str());
+-        complained = true;
++        if (!c.backup_failed) std::fprintf(stderr, "[mc] warning: no backup of %s was made: %s\n", c.file.c_str(), why.c_str());
++        c.backup_failed = true;
+         return;
+     }
++    c.backup_failed = false;
+     std::fprintf(stderr, "[mc] backup of the card file before it is replaced: %s\n", os::utf8(target).c_str());
+     const std::vector<fs::path> all = list_backups(c.file);
+     for (std::size_t i = kKeepBackups; i < all.size(); ++i) fs::remove(all[i], error);
+@@ -503,25 +508,51 @@
+ // damaged file is kept beside it. A damaged file of the right size with no backup is still used (a page cut in half when a run
+ // ended loses one save, not the card; mcman reports that page to the game), after a copy of it was put aside. Anything else that
+ // cannot be used is left exactly as it is, and the run uses a fresh card beside it ("<name>.fresh.ps2", loaded if an earlier run
+-// made it), so the game can still save. A second run with the same --memcard gets no card at all: two runs would each write their
+-// own card over the other's saves.
+-void load_card() {
+-    Card &c = g_card;
+-    if (c.present || c.looked || g_options.memcard_path.empty()) return;
++// made it), so the game can still save. A slot whose file is locked by another run is left empty.
++bool same_path(const std::filesystem::path &left, const std::filesystem::path &right) {
++    namespace fs = std::filesystem;
++    std::error_code error;
++    if (fs::equivalent(left, right, error)) return true;
++    const auto first = fs::weakly_canonical(left, error);
++    if (error) return false;
++    const auto second = fs::weakly_canonical(right, error);
++    return !error && first == second;
++}
++
++bool shares_first_card(const std::string &candidate) {
++    const auto overlaps = [&](const std::string &first) {
++        return !first.empty() && (same_path(os::path(first), os::path(candidate)) ||
++                                  same_path(backups_dir(first), backups_dir(candidate)));
++    };
++    return overlaps(g_options.memcard_path) || overlaps(g_cards[0].file);
++}
++
++void load_card(unsigned slot, const std::string &named) {
++    Card &c = g_cards[slot];
++    if (c.looked || named.empty()) return;
+     std::lock_guard<std::mutex> hold(c.lock);
+     c.looked = true;
+-    const std::string &named = g_options.memcard_path;
+-    const std::string fresh = beside(named, "fresh");
++    const auto distinct_slot = [slot](const std::string &file) {
++        if (slot == 0 || !shares_first_card(file)) return true;
++        std::fprintf(stderr, "[mc] warning: %s shares a file or backups with slot 1; slot 2 is empty.\n", file.c_str());
++        return false;
++    };
++    if (!distinct_slot(named)) return;
+     bool busy = false;
+     std::string why;
+     if (!c.owner.take(named + ".lock", busy, why)) {
+         if (busy) {
+             std::fprintf(stderr, "[mc] warning: another copy of the game is running with the memory card %s.\n", named.c_str());
+-            std::fprintf(stderr, "[mc]          Two runs would write their saves over each other's, so this run has no card in slot 1.\n");
++            std::fprintf(stderr, "[mc]          Two runs would write their saves over each other's, so this run has no card in slot %u.\n", slot + 1);
+             return;
+         }
++        if (slot != 0) {
++            std::fprintf(stderr, "[mc] warning: cannot lock %s (%s); slot %u is empty.\n", named.c_str(), why.c_str(), slot + 1);
++            return;
++        }
+         std::fprintf(stderr, "[mc] note: cannot make the lock file %s.lock (%s); the card is used without it.\n", named.c_str(), why.c_str());
+     }
++    const std::string fresh = beside(named, "fresh");
+     std::vector<std::uint8_t> data;
+     c.file = named;
+     CardFile got = read_card_file(named, data, why);
+@@ -546,11 +577,16 @@
+     if (got == CardFile::damaged) got = CardFile::unusable;  // the wrong size, and no backup to go back to
+     if (got == CardFile::unusable) {
+         std::fprintf(stderr, "[mc] warning: %s cannot be used as a memory card: %s.\n", named.c_str(), why.c_str());
++        if (!distinct_slot(fresh)) return;
++        if (!c.fresh_owner.take(fresh + ".lock", busy, why)) {
++            std::fprintf(stderr, "[mc] warning: cannot lock %s (%s); slot %u is empty.\n", fresh.c_str(), why.c_str(), slot + 1);
++            return;
++        }
+         std::fprintf(stderr, "[mc]          It is left exactly as it is. This run uses the card %s instead, so saves go there.\n", fresh.c_str());
+         c.file = fresh;
+         got = read_card_file(fresh, data, why);
+         if (got == CardFile::unusable || got == CardFile::damaged) {
+-            std::fprintf(stderr, "[mc] warning: %s cannot be used either: %s. No card is in slot 1; nothing is written.\n", fresh.c_str(), why.c_str());
++            std::fprintf(stderr, "[mc] warning: %s cannot be used either: %s. No card is in slot %u; nothing is written.\n", fresh.c_str(), why.c_str(), slot + 1);
+             return;
+         }
+     } else if (exists(fresh)) {
+@@ -564,11 +600,11 @@
+     if (got == CardFile::good) c.data.swap(data);
+     else c.data.assign(kCardBytes, 0xFF);
+     c.present = true;
+-    std::fprintf(stderr, "[mc] card in slot 1: %s%s\n", c.file.c_str(), got == CardFile::good ? "" : " (new, unformatted)");
+-}
+-
+-void memory_card(std::size_t at, std::uint32_t out_size) {
+-    Card &c = g_card;
++    std::fprintf(stderr, "[mc] card in slot %u: %s%s\n", slot + 1, c.file.c_str(), got == CardFile::good ? "" : " (new, unformatted)");
++}
++
++void memory_card(unsigned slot, std::size_t at, std::uint32_t out_size) {
++    Card &c = g_cards[slot];
+     std::lock_guard<std::mutex> hold(c.lock);
+     const std::vector<std::uint8_t> in(g_in.begin(), g_in.end());
+     if (!c.present || in.size() < 2 || in[0] != 0x81) {
+@@ -586,7 +622,7 @@
+     };
+     const std::uint8_t cmd = in[1];
+     static const bool trace = std::getenv("PS2_TRACE_MC") != nullptr;
+-    if (trace) std::fprintf(stderr, "[mc] cmd %02X in %zu out %zu page %zu packet %u\n", cmd, in.size(), n, c.address / kPageBytes, g_index);
++    if (trace) std::fprintf(stderr, "[mc] cmd %02X in %zu out %zu page %zu packet %u slot %u\n", cmd, in.size(), n, c.address / kPageBytes, g_index, slot + 1);
+     switch (cmd) {
+     case 0x21: case 0x22: case 0x23: {
+         const std::uint32_t page = in.size() > 5 ? static_cast<std::uint32_t>(in[2] | (in[3] << 8) | (in[4] << 16) | (in[5] << 24)) : 0u;
+@@ -669,8 +705,8 @@
+     for (std::uint32_t i = 0; i < out_size; ++i) g_out.push_back(0xFF);
+     if (g_index == 0) g_stat = 0x1100u;
+     const std::uint32_t device = g_ctrl2[port];
+-    if (port == 2) memory_card(at, out_size);
+-    else if (device == 0x5FFFFu || device == 0x00030064u || port >= 2) no_device();
++    if (port >= 2) memory_card(static_cast<unsigned>(port - 2), at, out_size);
++    else if (device == 0x5FFFFu || device == 0x00030064u) no_device();
+     else controller(port, at, out_size);
+     g_in.clear();
+     ++g_index;
+@@ -724,7 +760,8 @@
+         f.rumble.store(0);
+     }
+     g_dma[0] = g_dma[1] = Dma{};
+-    load_card();
++    load_card(0, g_options.memcard_path);
++    load_card(1, g_options.memcard2_path);
+ }
+ 
+ namespace {
+@@ -738,9 +775,9 @@
+ // broken one without a copy, and the next run finds the file damaged and goes back to that copy.
+ bool write_card_file(Card &c, bool hurry) {
+     const std::string problem = card_problem(c.data.data(), c.data.size());
+-    static bool said = false;
+-    if (!problem.empty() && !said) std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
+-    said = said || !problem.empty();
++    if (!problem.empty() && !c.bad_image_reported)
++        std::fprintf(stderr, "[mc] warning: the card the game has now fails the check (%s); the card file is copied before it is replaced\n", problem.c_str());
++    c.bad_image_reported = !problem.empty();
+     if (!hurry || !problem.empty()) back_up(c, !problem.empty());
+     return os::replace_file(c.file, c.data.data(), c.data.size());
+ }
+@@ -779,8 +816,7 @@
+ // Writes the card file if the game changed the card since the last write. In a hurry (Ctrl+C, the console or terminal closing)
+ // the card lock is waited for only a moment; a card command that still holds it is in the middle of changing a page, so then
+ // the file is not written at all and keeps the last whole card.
+-void write_card(bool hurry) {
+-    Card &c = g_card;
++void write_card(Card &c, bool hurry) {
+     if (!c.present || !c.dirty || c.file.empty()) return;
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     if (!hurry) hold.lock();
+@@ -793,12 +829,12 @@
+     if (!c.dirty.exchange(false)) return;  // another thread wrote it in the meantime
+     c.quiet = 0;
+     if (!write_card_file(c, hurry)) {
+-        static bool complained = false;
+-        if (!complained) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
+-        complained = true;
++        if (!c.write_failed) std::fprintf(stderr, "[mc] cannot write %s (the card stays in memory and is tried again)\n", c.file.c_str());
++        c.write_failed = true;
+         c.dirty = true;
+         return;
+     }
++    c.write_failed = false;
+     std::fprintf(stderr, "[mc] card file written: %s\n", c.file.c_str());
+     if (g_options.on_memcard_saved) g_options.on_memcard_saved();
+ }
+@@ -807,22 +843,24 @@
+ 
+ // every frame: the file is written 50 frames after the card was last changed (a game writes it in many small steps)
+ void flush_cards() {
+-    Card &c = g_card;
+-    test_hook(c);
+-    if (!c.dirty || c.quiet.fetch_add(1) + 1 < 50) return;
+-    write_card(false);
++    test_hook(g_cards[0]);
++    for (Card &c : g_cards)
++        if (c.dirty && c.quiet.fetch_add(1) + 1 >= 50) write_card(c, false);
+ }
+ 
+ // the end of the run (the window was closed, the frame limit was reached, the game stopped, Ctrl+C): the card file is written now
+ // if the card changed after the last write
+ void flush_cards_now(bool hurry) {
+-    write_card(hurry);
+-    Card &c = g_card;
+-    const std::uint64_t used = c.reads + c.writes + c.erases;
+-    if (!hurry && used != c.reported) {  // what the game did with the card, so a log tells at a glance whether it ever saved
++    for (unsigned slot = 0; slot < g_cards.size(); ++slot) {
++        Card &c = g_cards[slot];
++        write_card(c, hurry);
++        if (hurry || !c.present) continue;
++        std::lock_guard<std::mutex> hold(c.lock);
++        const std::uint64_t used = c.reads + c.writes + c.erases;
++        if (used == c.reported) continue;
+         c.reported = used;
+-        std::fprintf(stderr, "[mc] card use so far: %llu page reads, %llu page writes, %llu block erases\n", static_cast<unsigned long long>(c.reads),
+-                     static_cast<unsigned long long>(c.writes), static_cast<unsigned long long>(c.erases));
++        std::fprintf(stderr, "[mc] card use so far: %llu page reads, %llu page writes, %llu block erases (slot %u)\n", static_cast<unsigned long long>(c.reads),
++                     static_cast<unsigned long long>(c.writes), static_cast<unsigned long long>(c.erases), slot + 1);
+     }
+ }
+ 
+@@ -833,8 +871,9 @@
+ // middle of a page), and nothing is written without it. Nothing is printed here (the crashed thread may hold the lock of stderr):
+ // returns 0 when the card had not changed, 1 when the copy was written (`where` is its name), 2 when the card was busy, 3 when
+ // the copy could not be written.
+-int save_card_after_crash(const char **where) {
+-    Card &c = g_card;
++int save_card_after_crash(const char **where, unsigned slot) {
++    if (slot >= g_cards.size()) return 0;
++    Card &c = g_cards[slot];
+     if (!c.present || !c.dirty || c.crash_file.empty()) return 0;
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     for (int i = 0; i < 100 && !hold.try_lock(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+@@ -846,8 +885,9 @@
+ 
+ // A copy of the card as the game sees it now: the file is written 50 frames after a change, so it can be behind. With wait false the
+ // card is given up after a moment when a card command holds it (the report of a hanging game must not hang too).
+-bool card_image(std::vector<std::uint8_t> &out, bool wait) {
+-    Card &c = g_card;
++bool card_image(std::vector<std::uint8_t> &out, bool wait, unsigned slot) {
++    if (slot >= g_cards.size()) return false;
++    Card &c = g_cards[slot];
+     if (!c.present) return false;
+     std::unique_lock<std::mutex> hold(c.lock, std::defer_lock);
+     if (wait) hold.lock();
+@@ -954,8 +994,15 @@
+         }
+     }
+     s.pod(g_dma);
+-    s.size(g_card.address);
+-    s.pod(g_card.term);
++    s.size(g_cards[0].address);
++    s.pod(g_cards[0].term);
++    if (s.version() >= 11) {
++        s.size(g_cards[1].address);
++        s.pod(g_cards[1].term);
++    } else if (s.loading()) {
++        g_cards[1].address = 0;
++        g_cards[1].term = 0x55;
++    }
+ }
+ 
+ }
+@@ -966,9 +1013,9 @@
+ // (after the emulation returns, when the window is closed, on Ctrl+C or a crash with hurry set) so that a save is never lost.
+ void flush_memory_card(bool hurry) { iop::sio2::flush_cards_now(hurry); }
+ 
+-bool memory_card_image(std::vector<std::uint8_t> &out, bool wait) { return iop::sio2::card_image(out, wait); }
++bool memory_card_image(std::vector<std::uint8_t> &out, bool wait, unsigned slot) { return iop::sio2::card_image(out, wait, slot); }
+ 
+ // The crash path of the host (host/main.cpp declares it; see save_card_after_crash above for what it does and returns).
+-int save_memory_card_after_crash(const char **where) { return iop::sio2::save_card_after_crash(where); }
+-
+-}
++int save_memory_card_after_crash(const char **where, unsigned slot) { return iop::sio2::save_card_after_crash(where, slot); }
++
++}
+diff --git a/runtime/src/iop/sio2.hpp b/runtime/src/iop/sio2.hpp
+--- a/runtime/src/iop/sio2.hpp
++++ b/runtime/src/iop/sio2.hpp
+@@ -3,7 +3,6 @@
+ #include <cstddef>
+ #include <cstdint>
+ #include <string>
+-#include <vector>
+ 
+ namespace ps2::state {
+ class Stream;
+@@ -24,7 +23,6 @@
+ std::uint16_t rumble(int pad);
+ void flush_cards();
+ void flush_cards_now(bool hurry);
+-bool card_image(std::vector<std::uint8_t> &out, bool wait);
+ // a card image (16384 pages of 528 bytes): what is wrong with it, empty when it is whole; the 16 spare bytes of a page's 512 data bytes
+ std::string card_problem(const std::uint8_t *data, std::size_t size);
+ void page_ecc(const std::uint8_t *data, std::uint8_t *spare);
+diff --git a/runtime/src/quick_keys.inc b/runtime/src/quick_keys.inc
+--- a/runtime/src/quick_keys.inc
++++ b/runtime/src/quick_keys.inc
+@@ -77,6 +77,7 @@
+     fs::path base;
+     if (!g_options.quick_dir.empty()) base = os::path(g_options.quick_dir);
+     else if (!g_options.memcard_path.empty()) base = os::path(g_options.memcard_path).parent_path();
++    else if (!g_options.memcard2_path.empty()) base = os::path(g_options.memcard2_path).parent_path();
+     else if (!g_options.game_dir.empty()) base = os::path(g_options.game_dir);
+     else if (!g_options.program_path.empty()) base = os::path(g_options.program_path).parent_path();
+     if (base.empty()) base = ".";
+@@ -540,6 +541,7 @@
+     for (std::size_t i = 0; i + kKeepQuick < all.size(); ++i) {
+         fs::remove(all[i], error);
+         fs::remove(with_suffix(all[i], ".ps2"), error);
++        fs::remove(with_suffix(all[i], ".slot2.ps2"), error);
+         fs::remove(with_suffix(all[i], ".inputs"), error);
+         fs::remove(with_suffix(all[i], ".prev.inputs"), error);
+         fs::remove(with_suffix(all[i], ".inputs.ps2"), error);
+@@ -570,19 +572,19 @@
+     return version >= 4 && version <= kStateVersion && std::memcmp(data.data() + data.size() - 8, kEnd, 8) == 0;
+ }
+ 
+-// A state does not hold the memory card, so a quick save has a copy of the card beside it (<state>.ps2). Loading a state never
+-// changes the card: a player who goes back to an older state must keep the saves made since. This says so in the log when the
+-// card in use differs from the copy, and returns a short text for the window (empty when they are the same or there is no copy).
++// A quick save can have separate copies of the cards. Loading a state never replaces a card.
+ std::string card_note(const fs::path &state_file) {
+-    if (g_options.memcard_path.empty()) return {};
+-    const fs::path copy = with_suffix(state_file, ".ps2");
+-    std::vector<std::uint8_t> saved, current;
+-    if (!read_whole(copy, saved) || !memory_card_image(current, true)) return {};
+-    if (saved == current) return {};
+-    std::fprintf(stderr, "[state] note: the memory card is not the one that was in use when %s was saved.\n", os::utf8(state_file.filename()).c_str());
+-    std::fprintf(stderr, "[state]       The card was not changed, so saves made since then stay on it. To go back to the card of that\n");
+-    std::fprintf(stderr, "[state]       moment, close the game and copy %s over %s.\n", os::utf8(copy).c_str(), g_options.memcard_path.c_str());
+-    return "memory card left as it is";
++    bool differs = false;
++    for (unsigned slot = 0; slot < 2; ++slot) {
++        const auto &path = slot == 0 ? g_options.memcard_path : g_options.memcard2_path;
++        if (path.empty()) continue;
++        const auto copy = with_suffix(state_file, slot == 0 ? ".ps2" : ".slot2.ps2");
++        std::vector<std::uint8_t> saved, current;
++        if (!read_whole(copy, saved) || !memory_card_image(current, true, slot) || saved == current) continue;
++        differs = true;
++        std::fprintf(stderr, "[state] note: memory card slot %u differs from %s; the current card is kept.\n", slot + 1, os::utf8(copy).c_str());
++    }
++    return differs ? "memory card left as it is" : std::string{};
+ }
+ 
+ void save() {
+@@ -609,15 +611,20 @@
+     const std::string name = unique_name(dir, "quick_" + stamp() + "_" + frame_text());
+     std::vector<std::uint8_t> card;
+     const bool has_card = memory_card_image(card, true);
++    std::vector<std::uint8_t> second_card;
++    if (memory_card_image(second_card, true, 1) &&
++        std::ranges::all_of(second_card, [](std::uint8_t byte) { return byte == 0xFF; })) second_card.clear();
+     const fs::path file = dir / (name + ".state");
+     record_for_state(file, CardAt::state);  // the pad recording of the time after this save; its card is the copy beside the save
+-    worker().post([file, bytes = std::move(w.out), card = std::move(card), has_card]() {
++    worker().post([file, bytes = std::move(w.out), card = std::move(card), has_card, second_card = std::move(second_card)]() {
+         std::string why;
+         if (!write_whole(file, bytes.data(), bytes.size(), why)) {
+             notice(4, "Could not save (F5): " + why);
+             return;
+         }
+         if (has_card && !write_whole(with_suffix(file, ".ps2"), card.data(), card.size(), why)) std::fprintf(stderr, "[keys] the card copy was not written: %s\n", why.c_str());
++        if (!second_card.empty() && !write_whole(with_suffix(file, ".slot2.ps2"), second_card.data(), second_card.size(), why))
++            std::fprintf(stderr, "[keys] the card copy for slot 2 was not written: %s\n", why.c_str());
+         prune();
+         std::fprintf(stderr, "[state] quick save %s (%s)\n", os::utf8(file).c_str(), megabytes(bytes.size()).c_str());
+         notice(1, "Saved (F5)");
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -587,7 +587,7 @@
+ namespace {
+ 
+ constexpr char kStateMagic[8] = {'P', 'S', '2', 'S', 'T', 'A', 'T', 'E'};
+-constexpr std::uint32_t kStateVersion = 10;
++constexpr std::uint32_t kStateVersion = 11;
+ 
+ std::function<void()> event_action(int id, std::uint64_t at) {
+     if (id == hw::kEventVblank) return vblank;
+@@ -657,8 +657,9 @@
+     // 7 adds the SIF RPC endpoints kept per server (guest servers, their order) and the IOP-to-EE request packet ring (SIF RPC rework, PR #27);
+     // 8 adds the IOP's low-level hardware timers (AllocHardTimer, SetTimerCompare, SetTimerMode) that raise an interrupt;
+     // 9 adds the count of GS FINISH events that wait until the game has cleared CSR.FINISH;
+-    // 10 adds the picture pace's last picture and a hold that is due (kernel.cpp, ps2/pace.hpp).
+-    if (version != kStateVersion && !(s.loading() && (version >= 4 && version <= 9))) throw std::runtime_error("state file from another version");
++    // 10 adds the picture pace's last picture and a hold that is due (kernel.cpp, ps2/pace.hpp);
++    // 11 keeps the second memory card's protocol position alongside the first one (iop/sio2.cpp).
++    if (version < 4 || version > kStateVersion) throw std::runtime_error("state file from another version");
+     s.set_version(version);
+     s.tag("ee");
+     s.pod(g_cpu);
+diff --git a/tests/save_files.cpp b/tests/save_files.cpp
+--- a/tests/save_files.cpp
++++ b/tests/save_files.cpp
+@@ -6,6 +6,7 @@
+ // card that a run holds. Each card case runs this program again as a child process, since the card is loaded once per run. Build: ninja ps2savetest, run build/.../ps2savetest [work folder] (prints "save files: 0 failed").
+ #include "iop/sio2.hpp"
+ #include "ps2/os.hpp"
++#include "ps2/state.hpp"
+ #include "ps2/system.hpp"
+ 
+ #include <algorithm>
+@@ -128,10 +129,74 @@
+ #endif
+ }
+ 
++Bytes card_command(unsigned slot, const Bytes &input, unsigned output_size) {
++    using ps2::iop::sio2::read;
++    using ps2::iop::sio2::write;
++    write(0x1F808268u, 0xCu);
++    write(0x1F808200u, (slot + 2) | (static_cast<unsigned>(input.size()) << 8) | (output_size << 18));
++    for (auto byte : input) write(0x1F808260u, byte);
++    Bytes output(output_size);
++    for (auto &byte : output) byte = read(0x1F808264u);
++    return output;
++}
++
++int dual_card_child(const std::string &mode, const std::string &card) {
++    const bool alias = mode == "dual-card-alias";
++    ps2::g_options.memcard2_path = alias ? card : ps2::os::utf8(ps2::os::path(card).parent_path() / "slot2.ps2");
++    ps2::iop::sio2::reset();
++    Bytes first, second;
++    if (!ps2::memory_card_image(first, true)) return 1;
++    if (alias) return ps2::memory_card_image(second, true, 1) ? 1 : 0;
++    if (!ps2::memory_card_image(second, true, 1) || first == second) return 1;
++
++    card_command(0, {0x81, 0x23, 1, 0, 0, 0}, 6);
++    card_command(1, {0x81, 0x23, 2, 0, 0, 0}, 6);
++    card_command(1, {0x81, 0x27, 0x67}, 6);
++    const Bytes first_reply = card_command(0, {0x81, 0x43, 1}, 7);
++    const Bytes second_reply = card_command(1, {0x81, 0x43, 1}, 7);
++    if (first_reply[3] != 0x55 || first_reply[4] != first[528] ||
++        second_reply[3] != 0x67 || second_reply[4] != second[2 * 528]) return 1;
++
++    for (unsigned version : {10, 11}) {
++        card_command(0, {0x81, 0x23, 1, 0, 0, 0}, 6);
++        card_command(1, {0x81, 0x23, 2, 0, 0, 0}, 6);
++        card_command(1, {0x81, 0x27, 0x67}, 6);
++        ps2::state::Writer saved;
++        saved.set_version(version);
++        ps2::iop::sio2::state(saved);
++        card_command(0, {0x81, 0x23, 3, 0, 0, 0}, 6);
++        card_command(1, {0x81, 0x23, 4, 0, 0, 0}, 6);
++        ps2::state::Reader loaded(saved.out.data(), saved.out.size());
++        loaded.set_version(version);
++        ps2::iop::sio2::state(loaded);
++        const Bytes restored_first = card_command(0, {0x81, 0x43, 1}, 7);
++        const Bytes restored_second = card_command(1, {0x81, 0x43, 1}, 7);
++        if (restored_first[4] != first[528] || restored_second[3] != (version >= 11 ? 0x67 : 0x55) ||
++            restored_second[4] != second[version >= 11 ? 2 * 528 : 0]) return 1;
++    }
++
++    // Rewrite the second card's test page with a valid spare area, through SIO2 port 3 only.
++    std::uint8_t *page = second.data() + kMarkerAt;
++    std::memcpy(page, kMarker, sizeof kMarker);
++    ps2::iop::sio2::page_ecc(page, page + 512);
++    card_command(1, {0x81, 0x22, 0xA0, 0x0F, 0, 0}, 6);
++    for (unsigned offset = 0; offset < 528; offset += 128) {
++        const auto count = static_cast<std::uint8_t>(std::min(128u, 528u - offset));
++        Bytes command{0x81, 0x42, count};
++        command.insert(command.end(), page + offset, page + offset + count);
++        card_command(1, command, 6);
++    }
++    if (mode == "dual-card-crash")
++        return ps2::save_memory_card_after_crash(nullptr) == 0 && ps2::save_memory_card_after_crash(nullptr, 1) == 1 ? 0 : 1;
++    ps2::flush_memory_card();
++    return 0;
++}
++
+ // The child: put the card file in slot 1 (as the runner does at boot), let the test switch of sio2.cpp change page 4000 at frame 0
+ // as if the game had saved, then end the run the usual way (the card file is written) or as after a crash.
+ int run_child(const std::string &mode, const std::string &card) {
+     ps2::g_options.memcard_path = card;
++    if (mode.starts_with("dual-card")) return dual_card_child(mode, card);
+     ps2::os::set_env("PS2_TEST_CARD_DIRTY", mode == "raw-card" ? "0,raw" : "0");
+     if (mode == "cut-card" || mode == "cut-file") ps2::os::set_env("PS2_TEST_CUT_BEFORE_RENAME", "1");
+     if (mode == "cut-file") {
+@@ -257,6 +322,31 @@
+         check(read_file(card) == before, "crash: the card file is byte for byte as it was");
+         const Bytes copy = read_file(dir / "card.crash.ps2");
+         check(has_marker(copy) && same_but_marker(copy, before), "crash: card.crash.ps2 holds the newest card");
++    }
++}
++
++void dual_card_cases() {
++    const Bytes first = valid_card(12), second = valid_card(13);
++    {
++        const fs::path dir = fresh_folder(), card = dir / "slot1.ps2", card2 = dir / "slot2.ps2";
++        write_file(card, first);
++        write_file(card2, second);
++        check(child("dual-card", card) == 0, "two slots have independent read addresses and terminators");
++        check(read_file(card) == first, "a save to slot 2 does not change slot 1");
++        const Bytes after = read_file(card2);
++        check(has_marker(after) && same_but_marker(after, second) && whole(after), "a save to slot 2 updates its own whole card");
++        const auto backups = files_starting(dir / "slot2.backups", "slot2_");
++        check(backups.size() == 1 && read_file(backups[0]) == second && !fs::exists(dir / "slot1.backups"),
++              "slot 2 backs up only the prior slot 2 card");
++        check(child("dual-card-alias", card) == 0, "the same card file cannot occupy both slots");
++    }
++    {
++        const fs::path dir = fresh_folder(), card = dir / "slot1.ps2", card2 = dir / "slot2.ps2";
++        write_file(card, first);
++        write_file(card2, second);
++        check(child("dual-card-crash", card) == 0, "slot 2 creates its own crash recovery copy");
++        check(read_file(card) == first && read_file(card2) == second && has_marker(read_file(dir / "slot2.crash.ps2")),
++              "recovering slot 2 after a crash leaves both live cards intact");
+     }
+ }
+ 
+@@ -455,6 +545,7 @@
+     fs::create_directories(g_work);
+     game_folders();
+     card_cases();
++    dual_card_cases();
+     guard_cases();
+     file_cases();
+     std::printf("save files: %d of %d checks passed, %d failed\n", checks - failed, checks, failed);

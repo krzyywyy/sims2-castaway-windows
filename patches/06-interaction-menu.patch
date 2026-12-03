@@ -1,0 +1,213 @@
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -442,7 +442,7 @@
+     std::string t = tr("Sterowanie w grze");
+     t += "\n\n";
+     for (const auto *line : {
+-            tr("Escape otwiera pauzę lub wraca. E uruchamia czynność ze skanera."),
++            tr("Escape otwiera pauzę lub wraca. E otwiera menu czynności przy celu."),
+             tr("Page Up i Page Down wybierają cel. Ctrl z nimi zmienia kategorię."),
+             tr("Home prowadzi do celu. End blokuje kamerę. Delete przenosi w zasięg."),
+             tr("Tab i Shift z Tab przełączają zakładki wyposażenia, mapy i zbiorów."),
+diff --git a/host/quickmenu.cpp b/host/quickmenu.cpp
+--- a/host/quickmenu.cpp
++++ b/host/quickmenu.cpp
+@@ -379,6 +379,42 @@
+     c.text(text_x, y, s, kFixed, kDim);
+ }
+ 
++#ifdef CASTAWAY_ACCESSIBILITY
++void Menu::draw_interactions(int window_width, int window_height, const std::string &title,
++                             const std::vector<std::string> &choices, std::size_t selected,
++                             const std::string &help, Picture &out) {
++    const int count = static_cast<int>(choices.size());
++    const int shown = std::min(count, 8);
++    const int first = std::clamp(static_cast<int>(selected) - shown / 2, 0, count - shown);
++    constexpr int pad = 8, inset = 5, row = 15, header = 16, footer = 15;
++    auto chars = std::max(columns(title), columns(help));
++    for (const auto &choice : choices) chars = std::max(chars, columns(choice));
++    chars = std::min<std::size_t>(chars, 68);
++    const int units_w = 2 * (pad + inset) + static_cast<int>(chars) * 6;
++    const int units_h = 2 * pad + header + shown * row + footer;
++    const int scale = std::clamp(std::min(window_width * 9 / 10 / units_w, window_height * 4 / 5 / units_h), 1, 5);
++    out.width = std::min(units_w * scale, std::max(1, window_width));
++    out.height = std::min(units_h * scale, std::max(1, window_height));
++    out.x = (window_width - out.width) / 2;
++    out.y = (window_height - out.height) / 2;
++    out.rgba.assign(static_cast<std::size_t>(out.width) * out.height, kFrame);
++    Canvas canvas{out};
++    canvas.fill(1, 1, out.width - 2, out.height - 2, kPanel);
++    const auto text_width = static_cast<std::size_t>(std::max(1, (out.width / scale - 2 * (pad + inset)) / 6));
++    const int x = (pad + inset) * scale;
++    int y = pad * scale;
++    canvas.text(x, y, scale, fit_text(title, text_width), kTitle);
++    y += header * scale;
++    for (int i = first; i < first + shown; ++i) {
++        const bool highlighted = i == static_cast<int>(selected);
++        if (highlighted) canvas.fill(pad * scale, y, out.width - 2 * pad * scale, row * scale, kBar);
++        canvas.text(x, y + 3 * scale, scale, fit_text(choices[i], text_width), highlighted ? kBarText : kText);
++        y += row * scale;
++    }
++    canvas.text(x, y + 5 * scale, scale, fit_text(help, text_width), kText);
++}
++#endif
++
+ std::string Menu::focused_text(const Values &values) const {
+ #ifdef CASTAWAY_ACCESSIBILITY
+     if (page_ == Page::main) {
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -166,6 +166,8 @@
+ #ifdef CASTAWAY_ACCESSIBILITY
+ bool g_text_entry = false;
+ std::array<bool, SDL_NUM_SCANCODES> g_consumed_keys{};
++castaway::world::InteractionMenu g_interaction_menu;
++std::uint64_t g_interaction_revision = 0;
+ std::uint16_t g_keyboard_action = 0;
+ Uint32 g_keyboard_action_until = 0;
+ #endif
+@@ -905,6 +907,10 @@
+         stick(pad, SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY, rx, ry);
+     }
+     if (g_menu.is_open()) g_block_input[port] = true;
++#ifdef CASTAWAY_ACCESSIBILITY
++    const bool interaction = port == 0 && castaway::world::interaction_active();
++    if (interaction) g_block_input[port] = true;
++#endif
+     if (g_block_input[port]) {
+         if (!pressed) g_block_input[port] = false;  // all let go: from the next pass on the game gets this port again
+         pressed = 0;
+@@ -914,7 +920,7 @@
+         rumble(port);  // while the game waits its rumble is not sent again, so it stops after 200 ms
+     }
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    const bool castaway_input = castaway::access::is_enabled() && !g_menu.is_open() &&
++    const bool castaway_input = castaway::access::is_enabled() && !g_menu.is_open() && !interaction &&
+         (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS);
+     if (port == 0) castaway::ui::sample_start_button(castaway_input && (pressed & kStart) != 0);
+     if (port == 0 && castaway_input) {
+@@ -997,7 +1003,12 @@
+ // Makes the panel (the menu, or the note after it) for the window's size and hands it to the one who draws (or takes it away).
+ void menu_paint(bool show_again = true) {
+     if (show_again) g_menu_redraw = true;
+-    g_overlay_on = g_menu.is_open() || !g_note_text.empty();
++#ifdef CASTAWAY_ACCESSIBILITY
++    const bool choices = !g_interaction_menu.choices.empty();
++#else
++    constexpr bool choices = false;
++#endif
++    g_overlay_on = g_menu.is_open() || choices || !g_note_text.empty();
+     if (!g_overlay_on) {
+ #ifdef PS2_GPU
+         if (g_gpu_present) ps2::gs::gpu::set_overlay(nullptr, 0, 0, 0, 0);
+@@ -1025,6 +1036,11 @@
+         if (castaway::access::is_enabled()) castaway::access::speak(g_menu.focused_text(v));
+ #endif
+         g_menu.draw(w, h, v, g_menu_picture);
++#ifdef CASTAWAY_ACCESSIBILITY
++    } else if (choices) {
++        quickmenu::Menu::draw_interactions(w, h, g_interaction_menu.title, g_interaction_menu.choices,
++                                          g_interaction_menu.selected, castaway::world::interaction_help(), g_menu_picture);
++#endif
+     } else {
+         quickmenu::Menu::draw_note(w, h, g_note_text, g_menu_picture);
+     }
+@@ -1457,6 +1473,8 @@
+ void poll() {
+ #ifdef CASTAWAY_ACCESSIBILITY
+     if (g_key_language != castaway::locale::language()) update_castaway_key_labels();
++    if (castaway::world::interaction_active() && !castaway::ui::keyboard_context().world)
++        castaway::world::close_interaction();
+ #endif
+ #ifdef CASTAWAY_ACCESSIBILITY
+     const bool text_entry = g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS) &&
+@@ -1518,15 +1536,18 @@
+             e.key.windowID == SDL_GetWindowID(g_window)) {
+             const auto key = e.key.keysym.scancode;
+             const auto modifiers = e.key.keysym.mod;
++            const bool interaction = castaway::world::interaction_active();
+             if (key == SDL_SCANCODE_F1 && (modifiers & KMOD_SHIFT)) {
+                 castaway::access::discard_frame();
+-                castaway::access::speak(g_menu.is_open()
+-                    ? "Menu portu. Strzałki wybierają pozycję. Enter zatwierdza. Escape wraca."
++                if (interaction) castaway::access::speak(castaway::world::interaction_help(), true);
++                else castaway::access::speak(g_menu.is_open()
++                    ? tr("Menu ustawień. Strzałki wybierają pozycję. Enter zatwierdza. Escape wraca.")
+                     : castaway::ui::keyboard_help(), true);
+                 continue;
+             }
+             if (key == SDL_SCANCODE_F6) {
+                 if (g_menu.is_open()) castaway::access::repeat();
++                else if (interaction) castaway::access::speak(castaway::world::read_interaction(), true);
+                 else castaway::access::request_frame(false);
+                 continue;
+             }
+@@ -1536,6 +1557,25 @@
+             }
+             const auto context = castaway::ui::keyboard_context();
+             if (!g_text_entry && !g_menu.is_open() && !(modifiers & (KMOD_ALT | KMOD_CTRL | KMOD_GUI))) {
++                if (interaction) {
++                    using castaway::world::InteractionKey;
++                    const auto bound = [&](keymap::Action action) {
++                        return std::ranges::find(g_keys.inputs[action], static_cast<int>(key)) != g_keys.inputs[action].end();
++                    };
++                    std::optional<InteractionKey> choice;
++                    if (key == SDL_SCANCODE_ESCAPE) choice = InteractionKey::close;
++                    else if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE)
++                        choice = InteractionKey::confirm;
++                    else if (key == SDL_SCANCODE_UP || bound(keymap::DpadUp)) choice = InteractionKey::up;
++                    else if (key == SDL_SCANCODE_DOWN || bound(keymap::DpadDown)) choice = InteractionKey::down;
++                    else if (bound(keymap::Cross)) choice = InteractionKey::confirm;
++                    if (choice) {
++                        g_consumed_keys[key] = true;
++                        castaway::access::discard_frame();
++                        castaway::access::speak(castaway::world::interaction_key(*choice), true);
++                        continue;
++                    }
++                }
+                 using castaway::ui::EscapeAction;
+                 if (key == SDL_SCANCODE_ESCAPE) {
+                     castaway::access::discard_frame();
+@@ -1684,12 +1724,16 @@
+ #ifdef CASTAWAY_ACCESSIBILITY
+     if (castaway::access::is_enabled() && !g_menu.is_open()) {
+         auto announcement = castaway::world::poll_announcement();
+-        const auto ui_announcement = castaway::ui::announcement();
++        const auto ui_announcement = castaway::world::interaction_active() ? std::string{} : castaway::ui::announcement();
+         if (!ui_announcement.empty()) {
+             if (!announcement.empty()) announcement += ' ';
+             announcement += ui_announcement;
+         }
+         if (!announcement.empty()) castaway::access::speak(announcement, true);
++    }
++    if (castaway::world::update_interaction_menu(g_interaction_menu, g_interaction_revision)) {
++        castaway::access::discard_frame();
++        menu_paint();
+     }
+     castaway::access::poll();
+ #endif
+diff --git a/host/quickmenu.hpp b/host/quickmenu.hpp
+--- a/host/quickmenu.hpp
++++ b/host/quickmenu.hpp
+@@ -6,6 +6,7 @@
+ // window lays over the game's picture: the WebGPU present pass (runtime/src/gs/gpu/overlay.hpp) or the SDL renderer. The game itself,
+ // its saved pictures and its save states never see it.
+ 
++#include <cstddef>
+ #include <cstdint>
+ #include <string>
+ #include <vector>
+@@ -63,6 +64,11 @@
+     std::string focused_text(const Values &values) const;
+     // A small panel with one line of text at the top of the window (for a few seconds after the menu is closed: "Saved", "Loaded")
+     static void draw_note(int window_width, int window_height, const std::string &text, Picture &out);
++#ifdef CASTAWAY_ACCESSIBILITY
++    static void draw_interactions(int window_width, int window_height, const std::string &title,
++                                  const std::vector<std::string> &choices, std::size_t selected,
++                                  const std::string &help, Picture &out);
++#endif
+ 
+ private:
+     bool open_ = false;

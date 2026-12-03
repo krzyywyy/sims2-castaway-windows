@@ -1,0 +1,15 @@
+376420 needs
+376450 range
+376515 select Przejścia. Przejdź. Północna dżungla wulkaniczna.
+376740 relocate
+376835 interact
+377390 needs
+377460 select Przejścia. Przejdź. Północna plaża wulkaniczna.
+377670 relocate
+377775 interact
+378485 needs
+378525 select Przejścia.|rzystań
+378650 relocate
+378750 interact
+378925 ack-ok 1000
+379500 read

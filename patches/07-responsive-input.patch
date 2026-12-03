@@ -1,0 +1,529 @@
+diff --git a/host/main.cpp b/host/main.cpp
+--- a/host/main.cpp
++++ b/host/main.cpp
+@@ -699,9 +699,6 @@
+ }
+ 
+ int main(int argc, char **argv) {
+-#ifdef CASTAWAY_ACCESSIBILITY
+-    castaway::world::initialize();
+-#endif
+     // first: what can go wrong from here on is reported (crash::install), and this thread keeps stack for the report
+ #ifdef _WIN32
+     ps2::host::reserve_crash_stack();
+@@ -785,6 +782,10 @@
+     }
+ #endif
+     log_start_lines(argc, argv);  // the first lines of the log: the arguments and the PS2_* switches
++#ifdef CASTAWAY_ACCESSIBILITY
++    // Normal Windows launch sets the accessibility environment while preparing argv.
++    castaway::world::initialize();
++#endif
+     ps2::crash::test_here("main");
+ #ifdef _WIN32
+     SetConsoleCtrlHandler(on_console_event, TRUE);
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -926,6 +926,20 @@
+     if (port == 0 && castaway_input) {
+         castaway::world::steer_pad(lx, ly, (pressed & (kStart | kCircle | kCross | kTriangle | kSelect)) != 0);
+     }
++    if (port == 0) {
++        static std::uint16_t last_pad_horizontal = 0;
++        std::uint16_t horizontal = 0;
++        if (pad) {
++            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_LEFT)) horizontal |= kLeft;
++            if (SDL_GameControllerGetButton(pad, SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) horizontal |= kRight;
++        }
++        const auto edges = horizontal & ~last_pad_horizontal & pressed;
++        last_pad_horizontal = horizontal;
++        if (horizontal && castaway_input && castaway::ui::keyboard_context().main_menu) {
++            if (edges) castaway::ui::step_main_menu(0, false);
++            pressed &= ~horizontal;
++        }
++    }
+ #endif
+     static std::uint64_t last[2] = {~0ull, ~0ull};
+     const std::uint64_t state = pressed | (static_cast<std::uint64_t>(rx) << 16) | (static_cast<std::uint64_t>(ry) << 24) | (static_cast<std::uint64_t>(lx) << 32) |
+@@ -1091,10 +1105,17 @@
+     SDL_RenderPresent(g_renderer);
+ }
+ 
++#ifdef CASTAWAY_ACCESSIBILITY
++void clear_menu_navigation() {
++    castaway::ui::clear_menu_keys();
++    ps2::clear_pad_taps();
++}
++#endif
++
+ void open_menu(const char *why) {
+     if (g_menu.is_open()) return;
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    castaway::access::discard_frame();
++    clear_menu_navigation();
+     castaway::world::release_controls();
+ #endif
+     reload_keys_if_changed();
+@@ -1510,6 +1531,7 @@
+         if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+             g_consumed_keys.fill(false);
+             g_keyboard_action_until = 0;
++            clear_menu_navigation();
+         }
+         if (g_text_entry && e.type == SDL_TEXTINPUT) {
+             castaway::ui::input_text(e.text.text);
+@@ -1538,7 +1560,6 @@
+             const auto modifiers = e.key.keysym.mod;
+             const bool interaction = castaway::world::interaction_active();
+             if (key == SDL_SCANCODE_F1 && (modifiers & KMOD_SHIFT)) {
+-                castaway::access::discard_frame();
+                 if (interaction) castaway::access::speak(castaway::world::interaction_help(), true);
+                 else castaway::access::speak(g_menu.is_open()
+                     ? tr("Menu ustawień. Strzałki wybierają pozycję. Enter zatwierdza. Escape wraca.")
+@@ -1548,7 +1569,9 @@
+             if (key == SDL_SCANCODE_F6) {
+                 if (g_menu.is_open()) castaway::access::repeat();
+                 else if (interaction) castaway::access::speak(castaway::world::read_interaction(), true);
+-                else castaway::access::request_frame(false);
++                else if (const auto text = castaway::ui::read(false); !text.empty()) castaway::access::speak(text, true);
++                else if (castaway::ui::keyboard_context().world) castaway::world::request_needs();
++                else castaway::access::speak(castaway::ui::keyboard_help(), true);
+                 continue;
+             }
+             if (key == SDL_SCANCODE_F7) {
+@@ -1571,23 +1594,19 @@
+                     else if (bound(keymap::Cross)) choice = InteractionKey::confirm;
+                     if (choice) {
+                         g_consumed_keys[key] = true;
+-                        castaway::access::discard_frame();
+                         castaway::access::speak(castaway::world::interaction_key(*choice), true);
+                         continue;
+                     }
+                 }
+                 using castaway::ui::EscapeAction;
+                 if (key == SDL_SCANCODE_ESCAPE) {
+-                    castaway::access::discard_frame();
++                    clear_menu_navigation();
+                     press_from_keyboard(key, context.escape == EscapeAction::pause ? kStart :
+                                              context.escape == EscapeAction::close_credits ? kCross : kTriangle);
+-                    castaway::access::request_frame(true);
+                     continue;
+                 }
+                 if (key == SDL_SCANCODE_TAB && context.tabs) {
+-                    castaway::access::discard_frame();
+                     press_from_keyboard(key, (modifiers & KMOD_SHIFT) ? kL1 : kR1);
+-                    castaway::access::request_frame(true);
+                     continue;
+                 }
+                 if (key == SDL_SCANCODE_SPACE && context.ingredients) {
+@@ -1596,17 +1615,14 @@
+                 }
+             }
+             if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F3) {
+-                castaway::access::discard_frame();
+                 castaway::access::speak(castaway::world::toggle_range(), true);
+                 continue;
+             }
+             if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F4) {
+-                castaway::access::discard_frame();
+                 castaway::world::request_needs();
+                 continue;
+             }
+             if (!g_text_entry && !g_menu.is_open() && (key == SDL_SCANCODE_PAGEUP || key == SDL_SCANCODE_PAGEDOWN)) {
+-                castaway::access::discard_frame();
+                 const int direction = key == SDL_SCANCODE_PAGEUP ? -1 : 1;
+                 const bool category = (e.key.keysym.mod & KMOD_CTRL) != 0;
+                 if (!category && (castaway::ui::step_map(direction) || castaway::ui::step_credits(direction))) continue;
+@@ -1622,7 +1638,6 @@
+                 if (key == SDL_SCANCODE_HOME) {
+                     const auto placement = castaway::ui::find_placement();
+                     if (!placement.empty()) {
+-                        castaway::access::discard_frame();
+                         castaway::access::speak(placement, true);
+                         continue;
+                     }
+@@ -1640,7 +1655,7 @@
+                     [[fallthrough]];
+                 case SDL_SCANCODE_F10: command = Command::interact; break;
+                 case SDL_SCANCODE_F8:
+-                    castaway::access::discard_frame();
++                    clear_menu_navigation();
+                     castaway::ui::reset();
+                     castaway::world::release_controls(true);
+                     break;
+@@ -1648,35 +1663,52 @@
+                 }
+                 if (command) {
+                     if (context.world) {
+-                        castaway::access::discard_frame();
+                         castaway::access::speak(castaway::world::command(*command), true);
+                     }
+                     continue;
+                 }
+             }
+         }
++        if (castaway::access::is_enabled() && !g_text_entry && !g_menu.is_open() &&
++            e.type == SDL_KEYDOWN && e.key.windowID == SDL_GetWindowID(g_window) &&
++            !(e.key.keysym.mod & (KMOD_ALT | KMOD_CTRL | KMOD_GUI)) &&
++            !castaway::world::interaction_active()) {
++            const auto context = castaway::ui::keyboard_context();
++            if (context.navigation) {
++                constexpr std::pair<keymap::Action, std::uint16_t> navigation[] = {
++                    {keymap::DpadUp, kUp}, {keymap::DpadDown, kDown}, {keymap::DpadLeft, kLeft},
++                    {keymap::DpadRight, kRight}, {keymap::Cross, kCross}
++                };
++                const auto key = e.key.keysym.scancode;
++                const auto pressed = std::find_if(std::begin(navigation), std::end(navigation), [&](const auto &binding) {
++                    const auto &inputs = g_keys.inputs[binding.first];
++                    return std::find(inputs.begin(), inputs.end(), key) != inputs.end();
++                });
++                if (pressed != std::end(navigation) && !(context.ingredients && pressed->second == kCross)) {
++                    g_consumed_keys[key] = true;
++                    const auto button = pressed->second;
++                    const bool repeat = e.key.repeat != 0;
++                    using castaway::ui::MenuKey;
++                    if (button == kUp && castaway::ui::menu_key(MenuKey::up, repeat)) continue;
++                    if (button == kDown && castaway::ui::menu_key(MenuKey::down, repeat)) continue;
++                    if (button == kCross && castaway::ui::menu_key(MenuKey::confirm, repeat)) continue;
++                    if (button == kLeft && castaway::ui::menu_key(MenuKey::left, repeat)) continue;
++                    if (button == kRight && castaway::ui::menu_key(MenuKey::right, repeat)) continue;
++                    if ((button == kUp || button == kDown) && castaway::ui::step_main_menu(button == kUp ? -1 : 1, repeat))
++                        continue;
++                    if ((button == kLeft || button == kRight) && castaway::ui::step_main_menu(0, repeat)) continue;
++                    if (button == kCross && (repeat || castaway::ui::defer_main_menu_confirm(button))) continue;
++                    ps2::queue_pad_tap(button, repeat);
++                    continue;
++                }
++            }
++        }
+ #endif
+         if (menu_event(e)) continue;
+ #ifdef CASTAWAY_ACCESSIBILITY
+-        if (castaway::access::is_enabled() && !g_menu.is_open()) {
+-            if (!g_text_entry && e.type == SDL_KEYDOWN && !e.key.repeat) {
+-                const auto key = e.key.keysym.scancode;
+-                for (int action : {keymap::DpadUp, keymap::DpadDown, keymap::DpadLeft, keymap::DpadRight,
+-                                   keymap::Cross, keymap::Circle, keymap::Square, keymap::Triangle,
+-                                   keymap::L1, keymap::R1, keymap::L2, keymap::R2, keymap::Start}) {
+-                    const auto &bindings = g_keys.inputs[action];
+-                    if (std::find(bindings.begin(), bindings.end(), key) != bindings.end()) {
+-                        castaway::access::request_frame(true);
+-                        break;
+-                    }
+-                }
+-            } else if (e.type == SDL_CONTROLLERBUTTONDOWN) {
+-                castaway::access::request_frame(true);
+-            } else if (e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+-                castaway::access::discard_frame();
+-                castaway::world::release_controls();
+-            }
+-        }
++        if (castaway::access::is_enabled() && !g_menu.is_open() &&
++            e.type == SDL_WINDOWEVENT && e.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
++            castaway::world::release_controls();
+ #endif
+         if (e.type == SDL_KEYDOWN && e.key.keysym.scancode == SDL_SCANCODE_F11 && !e.key.repeat) toggle_fullscreen();
+         // F1 the quick menu (menu_event), F5 quick save, F8 quick load, F9 "something is wrong here" (the game's own buttons: keys.ini,
+@@ -1724,7 +1756,7 @@
+ #ifdef CASTAWAY_ACCESSIBILITY
+     if (castaway::access::is_enabled() && !g_menu.is_open()) {
+         auto announcement = castaway::world::poll_announcement();
+-        const auto ui_announcement = castaway::world::interaction_active() ? std::string{} : castaway::ui::announcement();
++        const auto ui_announcement = castaway::ui::announcement(castaway::world::interaction_active());
+         if (!ui_announcement.empty()) {
+             if (!announcement.empty()) announcement += ' ';
+             announcement += ui_announcement;
+@@ -1732,7 +1764,6 @@
+         if (!announcement.empty()) castaway::access::speak(announcement, true);
+     }
+     if (castaway::world::update_interaction_menu(g_interaction_menu, g_interaction_revision)) {
+-        castaway::access::discard_frame();
+         menu_paint();
+     }
+     castaway::access::poll();
+@@ -1798,15 +1829,50 @@
+     return on;
+ }
+ 
+-// The stretcher needs extra lookahead. In direct mode the reserve only covers a game frame
+-// and the device's burst size. The clock stays in charge in both modes.
+-double audio_reserve_ms() {
++// Keep room for the device's bursts and for the next game frame to deliver sound.
++double audio_reserve_ms(double callback_ms) {
+     const auto &config = g_pipe->config();
+ #ifdef CASTAWAY_ACCESSIBILITY
+-    if (!config.stretch) return config.target_ms;
++    if (!config.stretch) {
++        const double video_ms = ps2::g_options.pal ? 20.0 : 1000.0 / 60.0;
++        return std::max(config.target_ms, video_ms + 2 * callback_ms + 4.0);
++    }
++#else
++    (void)callback_ms;
+ #endif
+     return 90.0;
+ }
++
++#ifdef CASTAWAY_ACCESSIBILITY
++double audio_recovery_ms(double now, double base, double callback_ms) {
++    // Learn from long gaps between audio pushes even when they fit in the existing
++    // reserve. Keep the extra headroom through repeated hitches, then drain it slowly.
++    static std::uint64_t seen_underruns = 0;
++    static double last_frame = 0.0, last_pressure = 0.0, extra_ms = 0.0;
++    const auto underruns = g_pipe->underruns();
++    const bool dry = underruns != seen_underruns;
++    seen_underruns = underruns;
++    const double elapsed = now - last_frame;
++    last_frame = now;
++    const double gap_ms = g_pipe->take_producer_gap_ms();
++    // The settings menu clears g_last. A long suspension also says nothing about
++    // the audio reserve the running game needs.
++    if (!g_last || elapsed > 0.5) return extra_ms;
++
++    constexpr double max_extra_ms = 60.0;
++    const double video_ms = ps2::g_options.pal ? 20.0 : 1000.0 / 60.0;
++    const double margin_ms = video_ms + callback_ms + 4.0;
++    const double measured = std::clamp(gap_ms + margin_ms - base, 0.0, max_extra_ms);
++    if (dry || measured > extra_ms) {
++        const double increased = dry ? std::min(extra_ms + 24.0, max_extra_ms) : extra_ms;
++        extra_ms = std::max(increased, measured);
++        last_pressure = now;
++    } else if (now - last_pressure > 45.0) {
++        extra_ms = std::max(measured, extra_ms - elapsed);
++    }
++    return extra_ms;
++}
++#endif
+ 
+ #ifdef CASTAWAY_ACCESSIBILITY
+ class FrameTimer {
+@@ -1855,15 +1921,22 @@
+         g_pipe->frame(audio_seconds());
+         const double started = audio_seconds();
+         const double frequency = static_cast<double>(SDL_GetPerformanceFrequency());
+-        const double reserve = audio_reserve_ms();
+         const double queued = g_pipe->queued_ms();
+         const bool direct = !g_pipe->config().stretch;
++        const double callback_ms = g_pipe->callback_ms();
++        double reserve = audio_reserve_ms(callback_ms);
++#ifdef CASTAWAY_ACCESSIBILITY
++        if (direct) reserve += audio_recovery_ms(started, reserve, callback_ms);
++        const double refill_at = reserve - 10.0;
++#else
++        const double refill_at = reserve - 16.0;
++#endif
+         const double steer = std::clamp((queued - reserve) / reserve * 0.02, -0.01, 0.01);
+         const auto period = static_cast<std::uint64_t>(frequency / (ps2::g_options.pal ? 50.0 : 60.0) * (1.0 + steer));
+         const std::uint64_t now = SDL_GetPerformanceCounter();
+         // Direct playback can make up a few late frames without changing the
+         // output tempo. Refill a depleted queue before waiting again.
+-        if (direct && queued < reserve - 16.0) {
++        if (direct && queued < refill_at) {
+             g_last = now;
+         } else if (g_last && now < g_last + (direct ? 4 : 2) * period) {
+             g_last += period;
+@@ -2342,17 +2415,20 @@
+         config.rebuffer = true;
+         config.target_ms = 68.0;
+         config.pace_ms = 78.0;
+-        config.restart_ms = 52.0;
+-    }
++        config.restart_ms = 30.0;
++    }
++    // Use the endpoint's period when SDL can negotiate it. The callback accepts variable block sizes.
++    const int audio_changes = config.stretch ? 0 : SDL_AUDIO_ALLOW_SAMPLES_CHANGE;
+ #else
+     want.samples = 1024;
+     config.stretch = stretch != "0";
++    constexpr int audio_changes = 0;
+ #endif
+     if (const double limit = std::atof(stretch_max.c_str()); limit >= 1.5 && limit <= 20.0) config.max_ratio = limit;
+     static ps2sound::SoundPipe pipe(config);
+     g_pipe = &pipe;
+     want.callback = audio_callback;
+-    g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, 0);
++    g_audio = SDL_OpenAudioDevice(nullptr, 0, &want, &have, audio_changes);
+     if (g_audio) {
+         // SDL converts the 48000 Hz stereo queue to whatever the device itself runs at
+         SDL_AudioSpec device{};
+@@ -2361,8 +2437,9 @@
+             std::fprintf(stderr, "[audio] sound device %s (%s): %d Hz, %d channels; the game's sound is 48000 Hz stereo\n", name ? name : "?",
+                          SDL_GetCurrentAudioDriver(), device.freq, device.channels);
+         SDL_free(name);
++        const double callback_ms = have.samples * 1000.0 / have.freq;
+         std::fprintf(stderr, "[audio] SDL callback: %u samples (%.2f ms), queue target %.0f ms\n",
+-                     unsigned(have.samples), have.samples * 1000.0 / have.freq, audio_reserve_ms());
++                     unsigned(have.samples), callback_ms, audio_reserve_ms(callback_ms));
+         const std::string dump = ps2::os::env("PS2_AUDIO_DUMP");
+         if (!dump.empty() && g_dump.open(dump)) {
+             g_pipe->device_tap.on = true;
+@@ -2554,6 +2631,13 @@
+         ps2::wake_render_thread();
+     });
+     const std::function<void(const std::uint32_t *, std::uint32_t, std::uint32_t)> copy = show_pixels, none;
++#ifdef CASTAWAY_ACCESSIBILITY
++    constexpr double render_budget_ms = 4.0;
++    constexpr int render_wait_ms = 2;
++#else
++    constexpr double render_budget_ms = 8.0;
++    constexpr int render_wait_ms = 4;
++#endif
+     while (!done.load()) {
+         if (ps2::hitch::on()) {  // PS2_HITCH_LOG=<ms>: the window's own event handling
+             const auto p0 = WaitLog::Clock::now();
+@@ -2565,18 +2649,18 @@
+         }
+         window_stage("drawing the pictures of the emulation (render_pending)");
+         if (!g_waits.on) {
+-            if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, update_window_status, 8.0) == ps2::Rendered::idle) {
++            if (ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, update_window_status, render_budget_ms) == ps2::Rendered::idle) {
+                 window_stage("waiting for the emulation to post work (wait_render_work)");
+-                ps2::wait_render_work(4);
++                ps2::wait_render_work(render_wait_ms);
+             }
+             continue;
+         }
+         const auto t0 = WaitLog::Clock::now();
+-        const bool idle = ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, update_window_status, 8.0) == ps2::Rendered::idle;
++        const bool idle = ps2::render_pending(g_gpu_present, g_gpu_present ? none : copy, update_window_status, render_budget_ms) == ps2::Rendered::idle;
+         const auto t1 = WaitLog::Clock::now();
+         if (idle) {
+             window_stage("waiting for the emulation to post work (wait_render_work)");
+-            ps2::wait_render_work(4);
++            ps2::wait_render_work(render_wait_ms);
+         }
+         g_waits.working.store(g_waits.working.load() + std::chrono::duration<double, std::milli>(t1 - t0).count());
+         if (idle) g_waits.idle.store(g_waits.idle.load() + WaitLog::ms(t1));
+diff --git a/host/stretch.cpp b/host/stretch.cpp
+--- a/host/stretch.cpp
++++ b/host/stretch.cpp
+@@ -244,7 +244,10 @@
+ void SoundPipe::push(const std::int16_t *lr, std::size_t frames, double now) {
+     if (last_push_t_ >= 0.0) {
+         const double gap = now - last_push_t_;
+-        if (gap < kStall) alive_ += std::max(0.0, gap - wait_since_);  // a long silence is the game being held, not slow
++        if (gap < kStall) {
++            alive_ += std::max(0.0, gap - wait_since_);  // a long silence is the game being held, not slow
++            if (config_.rebuffer && !config_.stretch) producer_gap_ms_ = std::max(producer_gap_ms_, 1000.0 * gap);
++        }
+     }
+     wait_since_ = 0.0;
+     last_push_t_ = now;
+@@ -322,13 +325,15 @@
+ 
+ void SoundPipe::render(std::int16_t *out, std::size_t frames, double now, void (*overlay)(std::int16_t *, std::size_t)) {
+     const bool buffered = config_.stretch || config_.rebuffer;
+-    device_block_ms_.store(frames * 1000.0 / kRate, std::memory_order_relaxed);
++    const double callback_ms = frames * 1000.0 / kRate;
++    device_block_ms_.store(callback_ms, std::memory_order_relaxed);
+     if (flush_.exchange(false, std::memory_order_relaxed)) {
+         stretcher_.flush();
+         if (buffered) {
+             starved_ = true;
+             fade_in_ = playing_;
+         }
++        if (config_.rebuffer && !config_.stretch) prev_complete_ = false;
+     }
+     const double waiting_ms = stretcher_.waiting() / (kRate / 1000.0);
+     const double dt = last_render_ >= 0.0 ? std::max(0.0, now - last_render_) : 0.0;
+@@ -339,7 +344,8 @@
+     std::size_t made = 0;
+     double tempo = 1.0;
+     bool capped = false;
+-    if (buffered && starved_ && waiting_ms >= std::max(config_.restart_ms, frames * 1000.0 / kRate)) {
++    const double ready_ms = std::max(config_.restart_ms, config_.stretch ? callback_ms : 2 * callback_ms);
++    if (buffered && starved_ && waiting_ms >= ready_ms) {
+         starved_ = false;
+         fade_in_ = playing_;
+     }
+diff --git a/host/stretch.hpp b/host/stretch.hpp
+--- a/host/stretch.hpp
++++ b/host/stretch.hpp
+@@ -115,6 +115,13 @@
+     bool full() const { return queued_ms() > pace_limit_ms_; }
+     // The tempo now: 1 plays as made, 0.5 twice as slow.
+     double tempo() const { return tempo_.load(std::memory_order_relaxed); }
++    double callback_ms() const { return device_block_ms_.load(std::memory_order_relaxed); }
++    // Longest interval with no new samples since the emulation thread last checked.
++    double take_producer_gap_ms() {
++        const double gap = producer_gap_ms_;
++        producer_gap_ms_ = 0.0;
++        return gap;
++    }
+     std::uint64_t underruns() const { return underruns_.load(std::memory_order_relaxed); }
+     // Drop what is waiting (a state was loaded); the device thread does it before its next block.
+     void flush() { flush_.store(true, std::memory_order_relaxed); }
+@@ -152,6 +159,7 @@
+     std::vector<Mark> marks_;
+     std::size_t marks_next_ = 0, marks_count_ = 0;
+     double alive_ = 0.0, last_push_t_ = -1.0, wait_since_ = 0.0;
++    double producer_gap_ms_ = 0.0;
+     double pace_limit_ms_, pace_frame_time_ = -1.0;
+     std::uint64_t pushed_ = 0, dropped_ = 0;
+ 
+diff --git a/runtime/src/system.cpp b/runtime/src/system.cpp
+--- a/runtime/src/system.cpp
++++ b/runtime/src/system.cpp
+@@ -194,6 +194,11 @@
+ std::mutex g_pad_lock;
+ PadSample g_pad_in[2];
+ unsigned g_pad_dirty = 0;  // ports whose state the host changed since the last frame
++std::deque<std::uint16_t> g_pad_taps;
++std::uint16_t g_pad_tap = 0;
++unsigned g_pad_tap_frames = 0;
++// The PAL menus sample pad changes less frequently than video frames.
++constexpr unsigned kMenuPadSampleFrames = 3;
+ 
+ void pad_init() {
+     static const bool once = [] {
+@@ -213,6 +218,20 @@
+         pads[1] = g_pad_in[1];
+         apply = g_pad_dirty;
+         g_pad_dirty = 0;
++        if (!g_pad_tap_frames) {
++            std::uint16_t next = 0;
++            if (!g_pad_taps.empty() && !(g_pad_tap & g_pad_taps.front())) {
++                next = g_pad_taps.front();
++                g_pad_taps.pop_front();
++            }
++            if (next != g_pad_tap) {
++                apply |= 1u;
++                g_pad_tap = next;
++                g_pad_tap_frames = kMenuPadSampleFrames;
++            }
++        }
++        if (g_pad_tap_frames) --g_pad_tap_frames;
++        pads[0].buttons |= g_pad_tap;
+     }
+     quick::pads_hook(pads, apply);
+     for (int p = 0; p < 2; ++p) {
+@@ -1255,6 +1274,17 @@
+     if (g_pad_in[pad].buttons != pressed) g_pad_dirty |= 1u << pad;
+     g_pad_in[pad].buttons = pressed;
+ }
++void queue_pad_tap(std::uint16_t button, bool repeat) {
++    std::lock_guard<std::mutex> hold(g_pad_lock);
++    if (g_pad_taps.size() < (repeat ? 2u : 12u)) g_pad_taps.push_back(button);
++}
++void clear_pad_taps() {
++    std::lock_guard<std::mutex> hold(g_pad_lock);
++    g_pad_taps.clear();
++    if (g_pad_tap) g_pad_dirty |= 1u;
++    g_pad_tap = 0;
++    g_pad_tap_frames = 0;
++}
+ void set_pad_axis(int axis, std::uint8_t value, int pad) {
+     if (pad < 0 || pad > 1 || axis < 0 || axis > 3) return;
+     std::lock_guard<std::mutex> hold(g_pad_lock);
+diff --git a/runtime/include/ps2/system.hpp b/runtime/include/ps2/system.hpp
+--- a/runtime/include/ps2/system.hpp
++++ b/runtime/include/ps2/system.hpp
+@@ -170,6 +170,8 @@
+ std::uint64_t primitives_drawn();
+ // pad 0 is the first controller port, pad 1 the second, which starts unplugged
+ void set_pad_buttons(std::uint16_t pressed, int pad = 0);
++void queue_pad_tap(std::uint16_t button, bool repeat);
++void clear_pad_taps();
+ void set_pad_axis(int axis, std::uint8_t value, int pad = 0);
+ void set_pad_pressure(int button, std::uint8_t value, int pad = 0);
+ void set_pad_connected(int pad, bool connected);

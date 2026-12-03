@@ -1,0 +1,13 @@
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1631,7 +1631,8 @@
+             if (!g_text_entry && !g_menu.is_open() && (key == SDL_SCANCODE_PAGEUP || key == SDL_SCANCODE_PAGEDOWN)) {
+                 const int direction = key == SDL_SCANCODE_PAGEUP ? -1 : 1;
+                 const bool category = (e.key.keysym.mod & KMOD_CTRL) != 0;
+-                if (!category && (castaway::ui::step_map(direction) || castaway::ui::step_credits(direction))) continue;
++                if (!category && (castaway::ui::step_placement_shelter(direction) ||
++                    castaway::ui::step_map(direction) || castaway::ui::step_credits(direction))) continue;
+                 if (context.world) castaway::access::speak(castaway::world::step(direction, category), true);
+                 continue;
+             }

@@ -1,0 +1,11 @@
+382730 range
+382760 select Przejścia. Zbuduj katamaran. Prastara przystań.
+382900 relocate
+383020 interact
+383315 craft-recipe . Katamaran.
+383450 ack-ok 1700
+384155 needs
+384580 needs
+384680 select Przejścia.|atamaran
+385100 read
+385155 needs

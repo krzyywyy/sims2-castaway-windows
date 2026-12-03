@@ -1,0 +1,15 @@
+378715 choose-pause Mapa wyspy
+378725 confirm-yes Czy na pewno chcesz przejść na mapę wyspy
+379020 select-map Otoczenie świątyni
+379275 read
+379475 ack-ok 1400
+379930 needs
+379955 range
+380020 select Przejścia.|eatr
+380125 relocate
+380210 interact
+380840 needs
+380875 select Przejścia.|latform
+380965 relocate
+381055 interact
+381450 read

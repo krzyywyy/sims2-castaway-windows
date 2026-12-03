@@ -1,0 +1,20 @@
+/.work/
+/Gra Windows/
+*.iso
+*.zip
+*.exe
+*.dll
+*.pdb
+*.lib
+*.a
+*.obj
+*.o
+*.arc
+*.dat
+*.ps2
+*.state
+*.log
+Saves/
+__pycache__/
+bin/
+obj/

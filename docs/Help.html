@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="English keyboard, NVDA, crafting and island travel guide for The Sims 2 Castaway on Windows.">
+  <title>The Sims 2: Castaway | Windows Help</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #182b26;
+      --muted: #435b51;
+      --deep: #143b33;
+      --green: #205744;
+      --paper: #f6f3eb;
+      --white: #fffefa;
+      --line: #c9d2c7;
+      --sand: #eee5cf;
+      --focus: #7a4116;
+      font: 100%/1.6 "Segoe UI", system-ui, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    a { color: #15583f; text-decoration-thickness: .09em; text-underline-offset: .18em; }
+    a:hover { color: #093e2a; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
+    .skip {
+      position: absolute;
+      top: .7rem;
+      left: .7rem;
+      z-index: 4;
+      padding: .6rem 1rem;
+      color: var(--ink);
+      background: var(--white);
+      transform: translateY(-160%);
+    }
+    .skip:focus { transform: none; }
+    .hero {
+      padding: clamp(2.4rem, 7vw, 5.2rem) max(1.1rem, calc((100% - 69rem) / 2));
+      border-bottom: .35rem solid #bfa979;
+      color: #fffdf5;
+      background:
+        radial-gradient(ellipse at 87% 124%, #2f6350 0 34%, transparent 34.4%),
+        radial-gradient(ellipse at 96% 132%, #285a49 0 49%, transparent 49.3%),
+        var(--deep);
+    }
+    .eyebrow {
+      margin: 0 0 .45rem;
+      color: #f4dfaa;
+      font-size: .9rem;
+      font-weight: 700;
+      letter-spacing: .12em;
+      text-transform: uppercase;
+    }
+    h1, h2 { font-family: Georgia, "Times New Roman", serif; line-height: 1.12; }
+    h1 { margin: 0; font-size: clamp(2.1rem, 6vw, 4.5rem); font-weight: 600; }
+    .intro { max-width: 39rem; margin: .95rem 0 0; color: #ebf1df; font-size: 1.05rem; }
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(12rem, 15rem) minmax(0, 1fr);
+      gap: clamp(1.4rem, 4vw, 3.2rem);
+      width: min(calc(100% - 2.2rem), 69rem);
+      margin: clamp(1.5rem, 4vw, 3rem) auto 0;
+      align-items: start;
+    }
+    nav {
+      position: sticky;
+      top: 1.25rem;
+      max-height: calc(100vh - 2.5rem);
+      overflow: auto;
+      padding: .9rem 1rem 1rem;
+      border: 1px solid var(--line);
+      border-radius: .85rem;
+      background: #e8eee4;
+    }
+    nav h2 { margin: .25rem .4rem .5rem; font-size: 1.35rem; }
+    nav ul { list-style: none; margin: 0; padding: 0; }
+    nav a { display: block; padding: .28rem .4rem; border-radius: .28rem; }
+    nav a:hover, nav a:focus-visible { background: var(--white); }
+    main { min-width: 0; }
+    section {
+      margin: 0 0 1.6rem;
+      padding: clamp(1rem, 4vw, 1.9rem);
+      border: 1px solid var(--line);
+      border-radius: .9rem;
+      background: var(--white);
+    }
+    h2 { margin: 0 0 1rem; color: var(--deep); font-size: clamp(1.55rem, 4vw, 2.15rem); }
+    h3 { margin: 1.4rem 0 .45rem; color: var(--green); line-height: 1.3; font-size: 1.12rem; }
+    p { margin: 0 0 .8rem; }
+    ul, ol { margin: .5rem 0 .95rem; padding-left: 1.45rem; }
+    li + li { margin-top: .33rem; }
+    section > :last-child, details > :last-child { margin-bottom: 0; }
+    [id] { scroll-margin-top: 1rem; }
+    section:target { border-color: #52775d; }
+    kbd {
+      padding: .03em .35em;
+      border: 1px solid #b9c9b9;
+      border-radius: .3em;
+      color: #13382c;
+      background: #edf2e8;
+      font: 600 .92em/1.5 ui-monospace, Consolas, monospace;
+    }
+    code { overflow-wrap: anywhere; font: .9em/1.5 ui-monospace, Consolas, monospace; }
+    .note {
+      margin: 1rem 0;
+      padding: .75rem .9rem;
+      border-left: .24rem solid #85703a;
+      background: var(--sand);
+    }
+    .note > :last-child { margin-bottom: 0; }
+    table { width: 100%; margin: .65rem 0 1rem; border-collapse: collapse; }
+    th, td { padding: .52rem .6rem; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+    thead th { color: #fffef7; background: var(--green); }
+    tbody th { width: 31%; font-weight: 600; }
+    tbody tr:nth-child(even) { background: #f2f5ee; }
+    td, th { overflow-wrap: anywhere; }
+    details {
+      margin: .9rem 0 0;
+      padding: .65rem .85rem;
+      border: 1px solid var(--line);
+      border-radius: .55rem;
+      background: #f5f7ef;
+    }
+    summary { color: var(--deep); cursor: pointer; font-weight: 700; }
+    details[open] > summary { margin-bottom: .55rem; }
+    footer { width: min(calc(100% - 2.2rem), 69rem); margin: .1rem auto 2rem; color: var(--muted); }
+    @media (max-width: 48rem) {
+      .layout { grid-template-columns: minmax(0, 1fr); gap: 1.1rem; }
+      nav { position: static; max-height: none; }
+      nav ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .15rem .65rem; }
+      nav li + li { margin-top: 0; }
+    }
+    @media (max-width: 25rem) {
+      .layout, footer { width: calc(100% - 1rem); }
+      th, td { padding: .42rem .32rem; }
+    }
+    @media (forced-colors: active) {
+      .hero, .note, nav, section, details, kbd { border: 1px solid CanvasText; }
+      :focus-visible { outline-color: Highlight; }
+    }
+    @media print {
+      body, .hero, section, thead th { background: white; color: black; }
+      .hero { border-bottom-color: #555; padding: 1rem 0; }
+      .eyebrow, .intro, h2, h3 { color: black; }
+      .layout, footer { display: block; width: auto; margin: 0; }
+      .skip, nav, footer { display: none; }
+      section { margin-bottom: 1rem; padding: 1rem 0 0; border: 0; }
+      h2, h3, tr, summary { break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#guide">Skip to the guide</a>
+  <header class="hero" id="top" tabindex="-1">
+    <p class="eyebrow">Windows help</p>
+    <h1>The Sims 2: Castaway</h1>
+    <p class="intro">An offline guide to getting started, playing with NVDA, finding supplies, building a camp and exploring the islands. Menu and action names are given in English.</p>
+  </header>
+
+  <div class="layout">
+    <nav aria-labelledby="contents">
+      <h2 id="contents">On this page</h2>
+      <ul>
+        <li><a href="#start">Start a game</a></li>
+        <li><a href="#shortcuts">Keyboard shortcuts</a></li>
+        <li><a href="#scanner">Use the scanner</a></li>
+        <li><a href="#survival">Food and rest</a></li>
+        <li><a href="#materials">Find materials</a></li>
+        <li><a href="#crafting">Craft and train</a></li>
+        <li><a href="#building">Build a camp</a></li>
+        <li><a href="#travel">Explore and travel</a></li>
+        <li><a href="#saves">Save and load</a></li>
+        <li><a href="#later">Later goals and endings</a></li>
+      </ul>
+    </nav>
+
+    <main id="guide" tabindex="-1">
+      <section id="start" aria-labelledby="start-heading" tabindex="-1">
+        <h2 id="start-heading">Start a game</h2>
+        <ol>
+          <li>Start NVDA, then open the game beside this file.</li>
+          <li>On the language screen, use <kbd>Up</kbd> and <kbd>Down</kbd> to choose a language. <kbd>F6</kbd> reads the current selection. Confirm with <kbd>Enter</kbd>. The window title follows the selected game language.</li>
+          <li>At the title screen, press <kbd>Escape</kbd>. Choose <strong>New Game</strong> or continue from a save. Use the arrow keys to move through the menu and <kbd>Enter</kbd> to select.</li>
+          <li>In the Sim creator, use the arrows to change the selected row or option. Type your Sim’s name when prompted, confirm with <kbd>Enter</kbd>, and use <kbd>Escape</kbd> to go back. When asked to choose a crew member, use <kbd>Left</kbd> and <kbd>Right</kbd>, then confirm.</li>
+        </ol>
+        <div class="note"><p><kbd>F6</kbd> reads the current screen. <kbd>Shift</kbd> + <kbd>F1</kbd> reads shortcuts for the screen you’re on. <kbd>F7</kbd> repeats the last announcement.</p></div>
+      </section>
+
+      <section id="shortcuts" aria-labelledby="shortcuts-heading" tabindex="-1">
+        <h2 id="shortcuts-heading">Keyboard shortcuts</h2>
+        <p>These are the default controls. To edit bindings, press <kbd>F1</kbd> and choose <strong>Change keys</strong>.</p>
+        <table aria-label="Default keyboard shortcuts">
+          <thead><tr><th scope="col">Key</th><th scope="col">Action</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><kbd>F1</kbd></th><td>Open the Windows settings menu or resume the game.</td></tr>
+            <tr><th scope="row"><kbd>Shift</kbd> + <kbd>F1</kbd></th><td>Hear shortcuts for the current screen or interaction menu.</td></tr>
+            <tr><th scope="row"><kbd>F3</kbd></th><td>Refresh the scanner for the current location.</td></tr>
+            <tr><th scope="row"><kbd>F4</kbd></th><td>Hear the location, time, rain, unlocked needs and action queue.</td></tr>
+            <tr><th scope="row"><kbd>F5</kbd> / <kbd>F8</kbd></th><td>Quick save or load the latest quick save.</td></tr>
+            <tr><th scope="row"><kbd>F6</kbd></th><td>Read the current screen or all actions in the open interaction menu. In the Windows settings menu, repeat the last announcement.</td></tr>
+            <tr><th scope="row"><kbd>F7</kbd></th><td>Repeat the last announcement.</td></tr>
+            <tr><th scope="row"><kbd>F11</kbd></th><td>Toggle full screen.</td></tr>
+            <tr><th scope="row"><kbd>Page Up</kbd> / <kbd>Page Down</kbd></th><td>Choose a scanner target, a discovered destination on the island map, or a shelter while placing furniture.</td></tr>
+            <tr><th scope="row"><kbd>Ctrl</kbd> + <kbd>Page Up</kbd> / <kbd>Page Down</kbd></th><td>Move to another scanner category.</td></tr>
+            <tr><th scope="row"><kbd>Home</kbd></th><td>Walk to the scanner target. During placement, find a free tile.</td></tr>
+            <tr><th scope="row"><kbd>End</kbd></th><td>Lock the camera onto the target. Hold <kbd>W</kbd> for guided movement. Press <kbd>End</kbd> again to release the lock.</td></tr>
+            <tr><th scope="row"><kbd>Delete</kbd></th><td>Move your Sim to a free tile in reach of the target.</td></tr>
+            <tr><th scope="row"><kbd>Ctrl</kbd> + <kbd>Delete</kbd></th><td>Try another free tile near the same target.</td></tr>
+            <tr><th scope="row"><kbd>E</kbd> / <kbd>F10</kbd></th><td>Open the actions for a target in reach.</td></tr>
+            <tr><th scope="row"><kbd>Arrow keys</kbd></th><td>Move through menus. In pause, <kbd>Up</kbd> and <kbd>Down</kbd> change rows.</td></tr>
+            <tr><th scope="row"><kbd>Enter</kbd> / <kbd>Space</kbd></th><td>Confirm the selected option in menus. Cooking has its own controls.</td></tr>
+            <tr><th scope="row"><kbd>Escape</kbd></th><td>Open pause during gameplay or go back from the current menu.</td></tr>
+            <tr><th scope="row"><kbd>I</kbd></th><td>Open quick inventory. In the cooking ingredient list, remove an ingredient.</td></tr>
+            <tr><th scope="row"><kbd>Tab</kbd> / <kbd>Shift</kbd> + <kbd>Tab</kbd></th><td>Change tabs or switch islands on the map.</td></tr>
+            <tr><th scope="row"><kbd>Z</kbd></th><td>Show details or available options where the current screen supports it.</td></tr>
+            <tr><th scope="row"><kbd>F</kbd></th><td>Hold to speed up time during play. Tap to rotate the held object in placement mode.</td></tr>
+            <tr><th scope="row"><kbd>Q</kbd> / <kbd>R</kbd></th><td>Switch the active Sim when several are available.</td></tr>
+            <tr><th scope="row"><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></th><td>Move your Sim or move the placement cursor.</td></tr>
+            <tr><th scope="row"><kbd>U</kbd> <kbd>J</kbd> <kbd>K</kbd> <kbd>L</kbd></th><td>Move the camera.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="scanner" aria-labelledby="scanner-heading" tabindex="-1">
+        <h2 id="scanner-heading">Use the scanner</h2>
+        <ol>
+          <li>During play, press <kbd>Page Down</kbd> to scan the entire current location. Use <kbd>Ctrl</kbd> with <kbd>Page Up</kbd> or <kbd>Page Down</kbd> to change category, then use an unmodified Page key to move through its targets.</li>
+          <li>Listen for the name, clock direction and distance in tiles. The clock direction is relative to the camera. Press <kbd>Home</kbd> to walk there, or <kbd>Delete</kbd> to move onto an open tile nearby. Manual movement cancels the walk.</li>
+          <li>In reach, press <kbd>E</kbd>, select an action with <kbd>Up</kbd> or <kbd>Down</kbd>, and press <kbd>Enter</kbd> or <kbd>Space</kbd>. Press <kbd>Escape</kbd> to close the menu. If no target is selected, <kbd>E</kbd> checks for a usable object near your Sim.</li>
+        </ol>
+        <ul>
+          <li><strong>Plants and food</strong> contains gatherable plants, fruit and meals. <strong>Raw materials</strong> contains resources such as driftwood, clay and ore deposits.</li>
+          <li><strong>Furniture and workstations</strong> includes beds, sleeping mats, workbenches, the forge and fire pits.</li>
+          <li><strong>Structures</strong> groups a hut with a finished roof into one target. <strong>Needs attention</strong> points to an available construction or repair action. A hut with further work can appear in both. Doors with their own usable actions appear in <strong>Objects</strong>.</li>
+          <li><strong>Exits</strong> lists available ways out of the location. <strong>Sims</strong> and <strong>Animals</strong> have their own categories.</li>
+        </ul>
+        <div class="note"><p>The scanner updates as you play. Press <kbd>F3</kbd> if you want to refresh it immediately after placing or picking up an object. If a target is difficult to use from one side, try <kbd>Ctrl</kbd> + <kbd>Delete</kbd>.</p></div>
+      </section>
+
+      <section id="survival" aria-labelledby="survival-heading" tabindex="-1">
+        <h2 id="survival-heading">Food and rest</h2>
+        <h3>Check your Sim</h3>
+        <p>Press <kbd>F4</kbd> to check hunger, energy and other unlocked needs. If an action stops early, listen for a need warning and check the queue. Rest and eat before long trips or major construction.</p>
+        <h3>Eat and cook</h3>
+        <p>Find a fruit-bearing plant in <strong>Plants and food</strong>. Approach it and use its gathering action. Select the food from the scanner or inventory and choose the eating action. The scanner can read how much remains on a plant when the game supplies a count.</p>
+        <p>At a lit fire pit, choose the meal preparation action. Use <kbd>Space</kbd> to open the ingredient picker or add the chosen ingredient. Confirm the selected ingredients with <kbd>Enter</kbd>. After cooking, find the meal in <strong>Plants and food</strong> and choose the eating or drinking action.</p>
+        <h3>Sleep and exercise</h3>
+        <p>Open quick inventory with <kbd>I</kbd>, select the <strong>Sleeping Mat</strong> and press <kbd>Enter</kbd>. Use the scanner to select the mat under <strong>Furniture and workstations</strong>. Open its menu with <kbd>E</kbd> and choose <strong>Sleep on Ground</strong>. Choose <strong>Do Yoga</strong> on the mat to train Body.</p>
+        <h3>Fish</h3>
+        <p>With a spear equipped, select a fish school and choose its stab action. NVDA announces fish jumps. With a fishing pole, use its fishing action. After the cast, <kbd>E</kbd> gives you the reel preparation controls. You can also press <kbd>Space</kbd> after the bite announcement to reel in manually.</p>
+      </section>
+
+      <section id="materials" aria-labelledby="materials-heading" tabindex="-1">
+        <h2 id="materials-heading">Find materials</h2>
+        <table aria-label="How to find and gather common materials">
+          <thead><tr><th scope="col">Material</th><th scope="col">Where to look and what to do</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Driftwood</th><td>Look in <strong>Raw materials</strong> on <strong>West Beach</strong>. Approach <strong>Driftwood</strong> and choose <strong>Put in Inventory</strong>.</td></tr>
+            <tr><th scope="row">Vines</th><td>Look for <strong>Vines</strong> in <strong>Deep Jungle</strong> or <strong>Skull Rock Jungle</strong> and choose <strong>Harvest Vines</strong>. The material is named <strong>Vine</strong> in inventory.</td></tr>
+            <tr><th scope="row">Bamboo and leaves</th><td>Use the scanner for bamboo and palms. Bamboo can be gathered on <strong>First Beach</strong>. Banana trees in <strong>Deep Jungle</strong> provide banana leaves. A palm’s menu can offer separate actions for fruit and leaves.</td></tr>
+            <tr><th scope="row">Clay</th><td>Find a <strong>Clay Deposit</strong> in <strong>Raw materials</strong> on <strong>Crystal Island</strong> or in <strong>Skull Rock Jungle</strong>. Choose <strong>Harvest Clay</strong> and listen for the amount added to inventory.</td></tr>
+            <tr><th scope="row">Metal Ore</th><td>Look for an <strong>Ore Deposit</strong> on <strong>Volcano Summit</strong>. Bring a <strong>Metal Chisel</strong> and choose <strong>Harvest Ore</strong>.</td></tr>
+            <tr><th scope="row">Fine Sand</th><td>On <strong>Crystal Island</strong>, find a <strong>Fine Sand Deposit</strong> and choose <strong>Harvest Fine Sand</strong>.</td></tr>
+            <tr><th scope="row">Sandalwood</th><td>After repairing the forge and crafting a <strong>Metal Axe</strong>, gather sandalwood at <strong>Volcano Overlook</strong>. Save it for the catamaran recipe.</td></tr>
+          </tbody>
+        </table>
+        <p>Open full inventory from pause and check the <strong>Materials</strong> tab. With a recipe open, <kbd>F6</kbd> reads the quantity you have, the required quantity and any station, tool or skill requirement.</p>
+      </section>
+
+      <section id="crafting" aria-labelledby="crafting-heading" tabindex="-1">
+        <h2 id="crafting-heading">Craft and train</h2>
+        <ol>
+          <li>On <strong>First Beach</strong>, look for the pair of stones with a workbench construction action. Approach them and open the action menu. Places that need building may appear under <strong>Needs attention</strong>.</li>
+          <li>Use the finished <strong>Crafting Bench</strong> and choose its crafting action. Select a category such as tools, then choose the recipe. A recipe’s requirements tell you which station and tools it needs.</li>
+          <li>Check <strong>Plans</strong> in pause to review recipes and requirements. If a recipe appears there and is missing at the bench, read its station, tool and skill requirements with <kbd>F6</kbd>. Look for it in the appropriate category at the required station.</li>
+          <li>Make the item when the game says it is available. To use it, check quick inventory for tools or the full inventory for objects you can place.</li>
+        </ol>
+        <div class="note"><p>Check your skills under <strong>Personal Info</strong> in pause. Crafting and building help train Mechanical. Crafting <strong>Rope</strong> at the bench is one way to practise. Yoga on the sleeping mat trains Body. Read the skill and material requirements in the raft or catamaran recipe before gathering supplies.</p></div>
+      </section>
+
+      <section id="building" aria-labelledby="building-heading" tabindex="-1">
+        <h2 id="building-heading">Build a camp</h2>
+        <h3>Place and finish a shelter</h3>
+        <ol>
+          <li>Open <strong>Plans</strong> from pause. Choose a shelter or roof recipe and check that your Sim has the materials and skill to make it.</li>
+          <li>In placement mode, press <kbd>Home</kbd> to search for a valid tile. <kbd>F6</kbd> reads the coordinates and tells you whether the current spot is usable. Press <kbd>Enter</kbd> to place the plan.</li>
+          <li>Return to gameplay. Find the shelter under <strong>Needs attention</strong>, go to it and choose <strong>Build</strong>. As work finishes, the scanner updates the next available task. A hut with a finished roof is one entry in <strong>Structures</strong>.</li>
+        </ol>
+        <h3>Place furniture under a roof</h3>
+        <ol>
+          <li>Choose a furniture plan or place an object from full inventory.</li>
+          <li>In placement mode, use <kbd>Page Up</kbd> or <kbd>Page Down</kbd> to choose a <strong>Hut interior</strong>. The game reads the selection and coordinates. Choose <strong>Entire area</strong> to search across the location.</li>
+          <li>Press <kbd>Home</kbd> to find a tile that fits the whole object. Tap <kbd>F</kbd> to rotate it if needed and try <kbd>Home</kbd> again. Press <kbd>Enter</kbd> when the game confirms the spot.</li>
+        </ol>
+        <p>If a spot lies in an exit, use <kbd>Home</kbd> to find another one. After placing an inventory object, <kbd>Escape</kbd> backs out of placement, inventory and pause. Find the new object with the scanner to use it.</p>
+      </section>
+
+      <section id="travel" aria-labelledby="travel-heading" tabindex="-1">
+        <h2 id="travel-heading">Explore and travel</h2>
+        <h3>Reach Deep Jungle from First Beach</h3>
+        <p>Find the brambles in <strong>Exits</strong>, walk to them and select <strong>Explore</strong>. If the action is unavailable, check your needs with <kbd>F4</kbd> and read the current goals in pause before trying again.</p>
+        <h3>Use the island map</h3>
+        <p>Open <strong>Island Map</strong> from pause. Browse discovered destinations with <kbd>Page Up</kbd> and <kbd>Page Down</kbd>. Switch islands with <kbd>Tab</kbd> and <kbd>Shift</kbd> + <kbd>Tab</kbd>. The game reads the location and travel time. Press <kbd>Enter</kbd> to confirm.</p>
+        <h3>Build the first raft</h3>
+        <p>At <strong>Pier Beach</strong>, approach the <strong>Ancient Pier</strong> and inspect its actions. Choose the raft construction action when it becomes available. Check the recipe for materials such as palm fronds and for the Mechanical requirement. After building, find the raft and choose <strong>Explore</strong> to travel onward.</p>
+        <h3>Reach Crystal Island</h3>
+        <p>At <strong>Pier Beach</strong>, complete <strong>Repair Forge</strong> to unlock the exit to <strong>Crystal Island</strong>. Select the destination under <strong>Exits</strong>, get within reach, then open its menu with <kbd>E</kbd> and confirm the travel action.</p>
+      </section>
+
+      <section id="saves" aria-labelledby="saves-heading" tabindex="-1">
+        <h2 id="saves-heading">Save and load</h2>
+        <ol>
+          <li>In the lower row of pause, open the save and quit menu and choose <strong>Save</strong>.</li>
+          <li>Choose <strong>Save file 1</strong> or <strong>Save file 2</strong> with the arrows and press <kbd>Enter</kbd>. The first save into an empty slot may ask you to prepare it.</li>
+          <li>To resume, choose <strong>Continue</strong> from the main menu and select the slot.</li>
+        </ol>
+        <p>The ordinary saves are <code>Saves/zapis.dat</code> and <code>Saves/zapis-2.dat</code>. Use <kbd>F5</kbd> for a quick save and <kbd>F8</kbd> for the most recent quick save. Quick saves are stored under <code>Saves/states/</code>.</p>
+      </section>
+
+      <section id="later" aria-labelledby="later-heading" tabindex="-1">
+        <h2 id="later-heading">Later goals and endings</h2>
+        <p>Open the topic you want to see. These sections reveal later objectives and endings.</p>
+        <details>
+          <summary>Signal for rescue</summary>
+          <ol>
+            <li>Collect the <strong>Airplane Radio</strong> in <strong>Airplane Jungle</strong> and the <strong>Transmitter</strong> in <strong>South River Jungle</strong>. Choose <strong>Put in Inventory</strong> for each.</li>
+            <li>In <strong>Temple Interior</strong>, use <strong>Explore</strong> on the <strong>Hidden Stairway</strong> to reach <strong>Volcano Summit</strong>.</li>
+            <li>At the summit, place the radio from the full inventory. Return to gameplay and select <strong>Repair Transmitter</strong> on the radio.</li>
+            <li>When the radio is ready, select <strong>Send SOS</strong> from its action menu. The ending prompt lets you return to the island or watch the credits.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Leave by catamaran</summary>
+          <ol>
+            <li>Repair the forge, make a <strong>Metal Axe</strong> and gather sandalwood at <strong>Volcano Overlook</strong>. Travel through <strong>Hot Spring</strong> and <strong>North Volcano Jungle</strong> to <strong>North Volcano Beach</strong>.</li>
+            <li>At the <strong>Ancient Pier</strong>, choose <strong>Craft Catamaran</strong>. Check the Body requirement and the quantities of softwood, hardwood, sandalwood, cotton and rope.</li>
+            <li>Finish the boat, approach it and choose <strong>Escape Island</strong>.</li>
+          </ol>
+        </details>
+        <details>
+          <summary>Follow the treasure map</summary>
+          <ol>
+            <li>Collect all nine map fragments. For one of them, approach the <strong>Ceremonial Platform</strong> in <strong>Ancient Theater</strong> and choose <strong>Explore</strong>. After the jump, listen for the fragment announcement at <strong>Tidal Pool</strong>.</li>
+            <li>Use a <strong>Crafting Bench</strong> to make <strong>Beard Beard’s Treasure Map</strong> from the recreation plans. On <strong>West Beach</strong>, inspect the <strong>Strange Rock</strong>. Explore the <strong>Beach Tunnel</strong> after it appears.</li>
+            <li>In <strong>Pirates Cove</strong>, use <kbd>Home</kbd> or <kbd>Delete</kbd> to reach <strong>Beard Beard’s Treasure Chest</strong> and choose <strong>Open</strong>. The walking route leads around a drop.</li>
+          </ol>
+        </details>
+      </section>
+    </main>
+  </div>
+  <footer><a href="#top">Back to the top</a></footer>
+</body>
+</html>

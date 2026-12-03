@@ -1,0 +1,23 @@
+diff --git a/host/keymap.cpp b/host/keymap.cpp
+--- a/host/keymap.cpp
++++ b/host/keymap.cpp
+@@ -446,6 +446,6 @@ std::string keyboard_guide(const Bindings &bindings, bool overlay_navigation) {
+             tr("Page Up i Page Down wybierają cel. Ctrl z nimi zmienia kategorię."),
+             tr("Home prowadzi do celu. End blokuje kamerę. Delete przenosi w zasięg."),
+             tr("Tab i Shift z Tab przełączają zakładki wyposażenia, mapy i zbiorów."),
+-            tr("F3 zmienia zasięg skanera. F4 odczytuje stan Sima."),
++            tr("F3 odświeża skaner całej lokacji. F4 odczytuje stan Sima."),
+             tr("F5 i F8 to szybki zapis i wczytanie. F6 i F7 to odczyt ekranu i powtórzenie."),
+             tr("Shift z F1 podaje skróty bieżącego ekranu.")}) {
+diff --git a/host/window.cpp b/host/window.cpp
+--- a/host/window.cpp
++++ b/host/window.cpp
+@@ -1615,7 +1615,7 @@
+                 }
+             }
+             if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F3) {
+-                castaway::access::speak(castaway::world::toggle_range(), true);
++                if (context.world) castaway::access::speak(castaway::world::refresh(), true);
+                 continue;
+             }
+             if (!g_text_entry && !g_menu.is_open() && key == SDL_SCANCODE_F4) {

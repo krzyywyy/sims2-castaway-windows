@@ -1,0 +1,17 @@
+379630 range
+379680 select Przejścia. Przejdź. Północna dżungla wulkaniczna.
+379855 relocate
+379945 interact
+380460 needs
+380520 select Przejścia. Przejdź. Północna plaża wulkaniczna.
+380685 relocate
+380775 interact
+381375 needs
+381420 select Przejścia.|atamaran
+381550 read
+381600 select Przejścia. Badaj. Prastara przystań.
+381725 relocate
+381830 interact
+381980 ack-ok 800
+382450 select Przejścia.|atamaran
+382610 read
